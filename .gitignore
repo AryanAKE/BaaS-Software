@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# Alembic
+backend/alembic/versions/*.pyc
+
+# Environment
+.env
+.env.*
+!.env.example
+postgres_data/
+*.log
+
+# Node / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# iOS / Android (generated)
+android/
+ios/
+*.jks
+*.keystore
+google-services.json
+GoogleService-Info.plist
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
