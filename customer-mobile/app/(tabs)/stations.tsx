@@ -1,7 +1,12 @@
 /**
- * BaaS Customer Mobile — Stations Tab
- * Station discovery, map & list views, live slot availability, directions, and slot reservation.
- * Modern Organic EV design (AMOLED Pure Black & Clean Light Mode).
+ * BaaS Customer Mobile — Stations Discovery Tab
+ * Visual style inspired by high-end modern EV automotive reference:
+ * - Rounded search bar with circular filter button.
+ * - Floating segmented List / Map pill switcher.
+ * - Map view with stylized EV pins and bottom card preview.
+ * - Station cards with distance pill, 3-metric slot breakdown, and dual capsule action buttons.
+ * - Reservation booking modal with capsule vehicle selector and date/time buttons.
+ * Modern Organic EV design (AMOLED Pure Black & Clean White).
  */
 import React, { useState, useMemo } from 'react';
 import {
@@ -31,7 +36,7 @@ import { Station, Vehicle } from '../../src/types/api';
 import { spacing, borderRadius } from '../../src/constants/theme';
 
 export default function StationsScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const queryClient = useQueryClient();
 
   const [viewMode, setViewMode] = useState<'LIST' | 'MAP'>('LIST');
@@ -148,8 +153,8 @@ export default function StationsScreen() {
       setReserveStation(null);
       setReservationNotes('');
       Alert.alert(
-        'Slot Reserved!',
-        `Your battery slot at ${reserveStation.name} has been held for ${selectedTimeOffsetMinutes} minutes. Safe ride!`
+        'Booking Confirmed!',
+        `Your swap slot at ${reserveStation.name} has been held for ${selectedTimeOffsetMinutes} minutes. Safe ride!`
       );
     } catch (err: any) {
       const msg = err.response?.data?.detail || err.message || 'Could not complete reservation.';
@@ -161,22 +166,22 @@ export default function StationsScreen() {
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
-      {/* Top Header with Segmented View Toggle */}
-      <View style={styles.header}>
+      {/* ── 1. Top Header with View Switcher (Reference Style) ──────────────── */}
+      <View style={styles.topHeader}>
         <View style={styles.headerTitleRow}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.headerTitle, { color: colors.text }]}>Swap Stations</Text>
-            <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>
-              Verified battery hubs with real-time slot inventory
+            <Text style={[styles.screenTitle, { color: colors.text }]}>Swap Stations</Text>
+            <Text style={[styles.screenSubtitle, { color: colors.textSecondary }]}>
+              Verified hubs with real-time battery inventory
             </Text>
           </View>
 
-          {/* Map / List View Toggle */}
-          <View style={[styles.viewTogglePill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          {/* Floating List / Map Segmented Pill */}
+          <View style={[styles.viewSwitchPill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <TouchableOpacity
               style={[
-                styles.toggleSegment,
-                viewMode === 'LIST' && [styles.toggleSegmentActive, { backgroundColor: colors.card }],
+                styles.switchBtn,
+                viewMode === 'LIST' && [styles.switchBtnActive, { backgroundColor: colors.card }],
               ]}
               onPress={() => setViewMode('LIST')}
               activeOpacity={0.7}
@@ -188,7 +193,7 @@ export default function StationsScreen() {
               />
               <Text
                 style={[
-                  styles.toggleSegmentText,
+                  styles.switchText,
                   { color: viewMode === 'LIST' ? colors.primary : colors.textSecondary },
                 ]}
               >
@@ -198,8 +203,8 @@ export default function StationsScreen() {
 
             <TouchableOpacity
               style={[
-                styles.toggleSegment,
-                viewMode === 'MAP' && [styles.toggleSegmentActive, { backgroundColor: colors.card }],
+                styles.switchBtn,
+                viewMode === 'MAP' && [styles.switchBtnActive, { backgroundColor: colors.card }],
               ]}
               onPress={() => setViewMode('MAP')}
               activeOpacity={0.7}
@@ -211,7 +216,7 @@ export default function StationsScreen() {
               />
               <Text
                 style={[
-                  styles.toggleSegmentText,
+                  styles.switchText,
                   { color: viewMode === 'MAP' ? colors.primary : colors.textSecondary },
                 ]}
               >
@@ -222,25 +227,35 @@ export default function StationsScreen() {
         </View>
       </View>
 
-      {/* Search Input */}
-      <View style={[styles.searchBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Ionicons name="search-outline" size={18} color={colors.textSecondary} />
-        <TextInput
-          placeholder="Search by hub name, area or city..."
-          placeholderTextColor={colors.textMuted}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          style={[styles.searchInput, { color: colors.text }]}
-          autoCapitalize="none"
-        />
-        {searchQuery.length > 0 && (
-          <TouchableOpacity onPress={() => setSearchQuery('')} activeOpacity={0.7}>
-            <Ionicons name="close-circle" size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-        )}
+      {/* ── 2. Search Box with Filter Icon (Matching Reference Images 1 & 3) ── */}
+      <View style={styles.searchRow}>
+        <View style={[styles.searchPill, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Ionicons name="search-outline" size={18} color={colors.textSecondary} />
+          <TextInput
+            placeholder="Search station, area or city..."
+            placeholderTextColor={colors.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            style={[styles.searchInput, { color: colors.text }]}
+            autoCapitalize="none"
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')} activeOpacity={0.7}>
+              <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Filter Button Circle */}
+        <TouchableOpacity
+          style={[styles.filterCircleBtn, { backgroundColor: isDark ? '#1C1C1C' : colors.card, borderColor: colors.border }]}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="options-outline" size={18} color={colors.primary} />
+        </TouchableOpacity>
       </View>
 
-      {/* City Filter Pills */}
+      {/* ── 3. City Filter Pills ────────────────────────────────────────────── */}
       <View style={styles.cityScrollContainer}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cityPillsList}>
           {cities.map((city) => {
@@ -250,9 +265,9 @@ export default function StationsScreen() {
                 key={city}
                 onPress={() => setSelectedCity(city)}
                 style={[
-                  styles.cityPill,
+                  styles.cityCapsule,
                   {
-                    backgroundColor: isSelected ? colors.primary : colors.surface,
+                    backgroundColor: isSelected ? colors.primary : colors.card,
                     borderColor: isSelected ? colors.primary : colors.border,
                   },
                 ]}
@@ -260,10 +275,10 @@ export default function StationsScreen() {
               >
                 <Text
                   style={[
-                    styles.cityPillText,
+                    styles.cityCapsuleText,
                     {
                       color: isSelected ? colors.primaryForeground : colors.textSecondary,
-                      fontWeight: isSelected ? '700' : '500',
+                      fontWeight: isSelected ? '800' : '600',
                     },
                   ]}
                 >
@@ -275,117 +290,128 @@ export default function StationsScreen() {
         </ScrollView>
       </View>
 
-      {/* ── MAP VIEW MODE ────────────────────────────────────────────────────── */}
+      {/* ── MAP VIEW MODE (Stylized EV Map Surface Inspired by Reference) ───── */}
       {viewMode === 'MAP' ? (
         <ScrollView
-          contentContainerStyle={styles.mapContainerScroll}
+          contentContainerStyle={styles.mapScroll}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl refreshing={isRefetching} onRefresh={() => { refetch(); }} tintColor={colors.primary} />
           }
         >
-          {/* Stylized Modern Map Surface */}
+          {/* Stylized Modern Vector Map Card */}
           <View style={[styles.mapSurfaceCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {/* Grid Line Network */}
             <View style={styles.mapGridLines}>
-              <View style={[styles.gridLineHorizontal, { borderColor: colors.borderSubtle }]} />
-              <View style={[styles.gridLineHorizontal, { borderColor: colors.borderSubtle, top: '40%' }]} />
-              <View style={[styles.gridLineHorizontal, { borderColor: colors.borderSubtle, top: '70%' }]} />
-              <View style={[styles.gridLineVertical, { borderColor: colors.borderSubtle }]} />
-              <View style={[styles.gridLineVertical, { borderColor: colors.borderSubtle, left: '45%' }]} />
-              <View style={[styles.gridLineVertical, { borderColor: colors.borderSubtle, left: '75%' }]} />
+              <View style={[styles.gridHLine, { borderColor: colors.borderSubtle }]} />
+              <View style={[styles.gridHLine, { borderColor: colors.borderSubtle, top: '45%' }]} />
+              <View style={[styles.gridHLine, { borderColor: colors.borderSubtle, top: '75%' }]} />
+              <View style={[styles.gridVLine, { borderColor: colors.borderSubtle }]} />
+              <View style={[styles.gridVLine, { borderColor: colors.borderSubtle, left: '50%' }]} />
+              <View style={[styles.gridVLine, { borderColor: colors.borderSubtle, left: '80%' }]} />
             </View>
 
-            {/* Radar Circle */}
-            <View style={[styles.radarCircleOuter, { borderColor: colors.primarySubtle }]}>
-              <View style={[styles.radarCircleInner, { borderColor: colors.primary }]}>
-                <View style={[styles.userLocationPulse, { backgroundColor: colors.primary }]} />
+            {/* Radar Pulsing User Marker */}
+            <View style={[styles.radarOuter, { borderColor: colors.primarySubtle }]}>
+              <View style={[styles.radarInner, { borderColor: colors.primary }]}>
+                <View style={[styles.userPulse, { backgroundColor: colors.primary }]} />
               </View>
             </View>
 
-            {/* Map Station Markers Preview */}
-            <View style={styles.mapPinsOverlay}>
+            {/* Map Pin Bubbles matching Image 1 & 3 */}
+            <View style={styles.pinsOverlay}>
               {filteredStations.slice(0, 4).map((st, index) => (
                 <TouchableOpacity
                   key={st.id}
                   style={[
-                    styles.mapPinBubble,
+                    styles.mapPinCapsule,
                     {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.primary,
+                      backgroundColor: index === 0 ? colors.primary : isDark ? '#1C1C1C' : '#FFFFFF',
+                      borderColor: index === 0 ? colors.primary : colors.border,
                       transform: [
-                        { translateX: (index % 2 === 0 ? -1 : 1) * (40 + index * 20) },
-                        { translateY: (index < 2 ? -1 : 1) * (30 + index * 15) },
+                        { translateX: (index % 2 === 0 ? -1 : 1) * (45 + index * 18) },
+                        { translateY: (index < 2 ? -1 : 1) * (32 + index * 14) },
                       ],
                     },
                   ]}
                   onPress={() => setActiveStationId(st.id)}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="flash" size={11} color={colors.primary} />
-                  <Text style={[styles.mapPinText, { color: colors.text }]}>{st.available_batteries}</Text>
+                  <Ionicons
+                    name="flash"
+                    size={11}
+                    color={index === 0 ? colors.primaryForeground : colors.primary}
+                  />
+                  <Text
+                    style={[
+                      styles.mapPinNum,
+                      { color: index === 0 ? colors.primaryForeground : colors.text },
+                    ]}
+                  >
+                    {st.available_batteries}
+                  </Text>
                 </TouchableOpacity>
               ))}
             </View>
 
-            <View style={[styles.mapLegendBadge, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Ionicons name="information-circle-outline" size={14} color={colors.primary} />
-              <Text style={[styles.mapLegendText, { color: colors.textSecondary }]}>
+            {/* Stage 2 Notice Pill */}
+            <View style={[styles.mapNoticePill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Ionicons name="location" size={13} color={colors.primary} />
+              <Text style={[styles.mapNoticeText, { color: colors.textSecondary }]}>
                 Interactive Leaflet/Mapbox maps integration prepared for Phase 2.
               </Text>
             </View>
           </View>
 
-          {/* Quick Hub Selector in Map View */}
-          <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>
-            SELECT STATION ON ROUTE ({filteredStations.length})
+          {/* Station Route List Cards in Map View */}
+          <Text style={[styles.routeSectionHeading, { color: colors.textSecondary }]}>
+            AVAILABLE HUBS ON ROUTE ({filteredStations.length})
           </Text>
 
           {filteredStations.map((station) => (
             <View
               key={station.id}
-              style={[styles.mapStationRowCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+              style={[styles.mapStationCard, { backgroundColor: colors.card, borderColor: colors.border }]}
             >
-              <View style={styles.mapRowInfo}>
-                <Text style={[styles.stationName, { color: colors.text }]}>{station.name}</Text>
-                <Text style={[styles.stationAddress, { color: colors.textSecondary }]}>
+              <View style={styles.mapStationInfo}>
+                <Text style={[styles.mapStationName, { color: colors.text }]}>{station.name}</Text>
+                <Text style={[styles.mapStationAddress, { color: colors.textSecondary }]}>
                   {station.address}, {station.city}
                 </Text>
-                <Text style={[styles.mapAvailablePill, { color: colors.primary }]}>
+                <Text style={[styles.mapStockPill, { color: colors.primary }]}>
                   ⚡ {station.available_batteries} Batteries Ready • {station.charging_batteries} Charging
                 </Text>
               </View>
 
-              <View style={styles.mapRowActions}>
+              <View style={styles.mapActionBtns}>
                 <TouchableOpacity
-                  style={[styles.iconActionBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  style={[styles.circleActionBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
                   onPress={() => openDirections(station)}
                   activeOpacity={0.7}
                 >
-                  <Ionicons name="navigate-outline" size={16} color={colors.primary} />
+                  <Ionicons name="navigate-outline" size={15} color={colors.primary} />
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.iconActionBtnPrimary, { backgroundColor: colors.primary }]}
+                  style={[styles.pillBookBtn, { backgroundColor: colors.primary }]}
                   onPress={() => handleOpenReserve(station)}
                   activeOpacity={0.7}
                 >
-                  <Ionicons name="calendar" size={16} color={colors.primaryForeground} />
+                  <Text style={[styles.pillBookText, { color: colors.primaryForeground }]}>Book</Text>
                 </TouchableOpacity>
               </View>
             </View>
           ))}
         </ScrollView>
       ) : (
-        /* ── LIST VIEW MODE ───────────────────────────────────────────────────── */
+        /* ── LIST VIEW MODE (Clean Floating Cards) ────────────────────────────── */
         <ScrollView
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={styles.listScroll}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
-              onRefresh={() => {
-                refetch();
-              }}
+              onRefresh={() => { refetch(); }}
               tintColor={colors.primary}
               colors={[colors.primary]}
             />
@@ -393,9 +419,9 @@ export default function StationsScreen() {
         >
           {isLoading ? (
             <View>
-              <SkeletonLoader height={110} borderRadiusValue={borderRadius.lg} style={{ marginBottom: 12 }} />
-              <SkeletonLoader height={110} borderRadiusValue={borderRadius.lg} style={{ marginBottom: 12 }} />
-              <SkeletonLoader height={110} borderRadiusValue={borderRadius.lg} />
+              <SkeletonLoader height={120} borderRadiusValue={borderRadius.lg} style={{ marginBottom: 12 }} />
+              <SkeletonLoader height={120} borderRadiusValue={borderRadius.lg} style={{ marginBottom: 12 }} />
+              <SkeletonLoader height={120} borderRadiusValue={borderRadius.lg} />
             </View>
           ) : filteredStations.length > 0 ? (
             filteredStations.map((station) => (
@@ -407,8 +433,8 @@ export default function StationsScreen() {
                   onPress={() => setActiveStationId(station.id)}
                   activeOpacity={0.8}
                 >
-                  <View style={styles.stationTop}>
-                    <View style={styles.stationTitleArea}>
+                  <View style={styles.stationTopRow}>
+                    <View style={styles.stationNameArea}>
                       <Text style={[styles.stationName, { color: colors.text }]}>{station.name}</Text>
                       <Text style={[styles.stationAddress, { color: colors.textSecondary }]}>
                         <Ionicons name="location-sharp" size={12} color={colors.primary} /> {station.address}, {station.city}
@@ -417,73 +443,62 @@ export default function StationsScreen() {
                     <StatusBadge status={station.status} size="sm" />
                   </View>
 
-                  {/* Supported Batteries */}
-                  {station.supported_battery_types && station.supported_battery_types.length > 0 && (
-                    <View style={styles.typesRow}>
-                      {station.supported_battery_types.map((type) => (
-                        <View key={type} style={[styles.typeChip, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-                          <Text style={[styles.typeChipText, { color: colors.textMuted }]}>{type}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  )}
-
-                  {/* Metrics Row */}
-                  <View style={[styles.stationMetricsRow, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-                    <View style={styles.stationMetric}>
-                      <Text style={[styles.metricNumber, { color: colors.primary }]}>
+                  {/* 3-Metric Rack Breakdown Tiles */}
+                  <View style={[styles.rackMetricsRow, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                    <View style={styles.rackMetricCol}>
+                      <Text style={[styles.rackMetricNum, { color: colors.primary }]}>
                         {station.available_batteries}
                       </Text>
-                      <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>Ready to Swap</Text>
+                      <Text style={[styles.rackMetricLabel, { color: colors.textSecondary }]}>Ready to Swap</Text>
                     </View>
 
-                    <View style={[styles.metricDivider, { backgroundColor: colors.border }]} />
+                    <View style={[styles.rackDivider, { backgroundColor: colors.border }]} />
 
-                    <View style={styles.stationMetric}>
-                      <Text style={[styles.metricNumber, { color: colors.text }]}>
+                    <View style={styles.rackMetricCol}>
+                      <Text style={[styles.rackMetricNum, { color: colors.text }]}>
                         {station.charging_batteries}
                       </Text>
-                      <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>Charging</Text>
+                      <Text style={[styles.rackMetricLabel, { color: colors.textSecondary }]}>Charging</Text>
                     </View>
 
-                    <View style={[styles.metricDivider, { backgroundColor: colors.border }]} />
+                    <View style={[styles.rackDivider, { backgroundColor: colors.border }]} />
 
-                    <View style={styles.stationMetric}>
-                      <Text style={[styles.metricNumber, { color: colors.text }]}>
+                    <View style={styles.rackMetricCol}>
+                      <Text style={[styles.rackMetricNum, { color: colors.text }]}>
                         {station.total_slots}
                       </Text>
-                      <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>Total Slots</Text>
+                      <Text style={[styles.rackMetricLabel, { color: colors.textSecondary }]}>Total Slots</Text>
                     </View>
                   </View>
                 </TouchableOpacity>
 
-                {/* Card Action Buttons: Directions, Reserve, Inspect Slots */}
-                <View style={[styles.cardActionRow, { borderTopColor: colors.borderSubtle }]}>
+                {/* Card Dual Capsule Buttons matching Reference */}
+                <View style={[styles.cardBtnRow, { borderTopColor: colors.borderSubtle }]}>
                   <TouchableOpacity
-                    style={[styles.cardBtnSecondary, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                    style={[styles.capsuleBtnOutline, { backgroundColor: colors.surface, borderColor: colors.border }]}
                     onPress={() => openDirections(station)}
                     activeOpacity={0.7}
                   >
-                    <Ionicons name="navigate-outline" size={14} color={colors.primary} />
-                    <Text style={[styles.cardBtnTextSecondary, { color: colors.text }]}>Directions</Text>
+                    <Ionicons name="navigate-outline" size={14} color={colors.text} />
+                    <Text style={[styles.capsuleBtnOutlineText, { color: colors.text }]}>Get Direction</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={[styles.cardBtnSecondary, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                    style={[styles.capsuleBtnOutline, { backgroundColor: colors.surface, borderColor: colors.border }]}
                     onPress={() => setActiveStationId(station.id)}
                     activeOpacity={0.7}
                   >
                     <Ionicons name="grid-outline" size={14} color={colors.textSecondary} />
-                    <Text style={[styles.cardBtnTextSecondary, { color: colors.text }]}>Slots</Text>
+                    <Text style={[styles.capsuleBtnOutlineText, { color: colors.text }]}>Slots</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={[styles.cardBtnPrimary, { backgroundColor: colors.primary }]}
+                    style={[styles.capsuleBtnSolid, { backgroundColor: colors.primary }]}
                     onPress={() => handleOpenReserve(station)}
                     activeOpacity={0.7}
                   >
                     <Ionicons name="calendar-outline" size={14} color={colors.primaryForeground} />
-                    <Text style={[styles.cardBtnTextPrimary, { color: colors.primaryForeground }]}>Reserve</Text>
+                    <Text style={[styles.capsuleBtnSolidText, { color: colors.primaryForeground }]}>Book</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -500,7 +515,7 @@ export default function StationsScreen() {
         </ScrollView>
       )}
 
-      {/* Station Rack Slot Breakdown Modal */}
+      {/* ── 4. Station Slot Breakdown Matrix Modal ───────────────────────────── */}
       <Modal
         visible={!!activeStationId}
         animationType="slide"
@@ -508,11 +523,10 @@ export default function StationsScreen() {
         onRequestClose={() => setActiveStationId(null)}
       >
         <View style={[styles.modalCanvas, { backgroundColor: colors.background }]}>
-          {/* Sheet Header */}
-          <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+          <View style={[styles.modalSheetHeader, { borderBottomColor: colors.border }]}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>
-                {stationDetail?.station_name || 'Station Slot Live Matrix'}
+                {stationDetail?.station_name || 'Station Slot Matrix'}
               </Text>
               <Text style={[styles.modalSub, { color: colors.textSecondary }]}>
                 {stationDetail?.total_slots ?? 0} Automated Swap Slots
@@ -563,7 +577,7 @@ export default function StationsScreen() {
                 </View>
               </View>
 
-              {/* Quick Actions in Detail Modal */}
+              {/* Action Buttons in Modal */}
               <View style={styles.modalActionsRow}>
                 {stations.find((s) => s.id === activeStationId) && (
                   <TouchableOpacity
@@ -574,7 +588,7 @@ export default function StationsScreen() {
                     }}
                     activeOpacity={0.7}
                   >
-                    <Ionicons name="navigate-outline" size={16} color={colors.primary} />
+                    <Ionicons name="navigate-outline" size={15} color={colors.text} />
                     <Text style={[styles.modalActionBtnText, { color: colors.text }]}>Directions</Text>
                   </TouchableOpacity>
                 )}
@@ -590,7 +604,7 @@ export default function StationsScreen() {
                   }}
                   activeOpacity={0.7}
                 >
-                  <Ionicons name="calendar" size={16} color={colors.primaryForeground} />
+                  <Ionicons name="calendar" size={15} color={colors.primaryForeground} />
                   <Text style={[styles.modalActionBtnTextPrimary, { color: colors.primaryForeground }]}>
                     Reserve Slot Here
                   </Text>
@@ -598,8 +612,8 @@ export default function StationsScreen() {
               </View>
 
               {/* Slot Grid */}
-              <Text style={[styles.slotSectionTitle, { color: colors.textSecondary }]}>
-                RACK SLOTS STATUS
+              <Text style={[styles.slotSectionHeading, { color: colors.textSecondary }]}>
+                RACK SLOTS LIVE STATUS
               </Text>
 
               <View style={styles.slotGrid}>
@@ -661,7 +675,7 @@ export default function StationsScreen() {
         </View>
       </Modal>
 
-      {/* Reservation Booking Modal */}
+      {/* ── 5. Reservation Booking Modal (Matching Reference Image 3 Right) ──── */}
       <Modal
         visible={!!reserveStation}
         animationType="slide"
@@ -669,7 +683,7 @@ export default function StationsScreen() {
         onRequestClose={() => setReserveStation(null)}
       >
         <View style={[styles.modalCanvas, { backgroundColor: colors.background }]}>
-          <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+          <View style={[styles.modalSheetHeader, { borderBottomColor: colors.border }]}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>Reserve Battery Slot</Text>
               <Text style={[styles.modalSub, { color: colors.textSecondary }]}>
@@ -686,7 +700,7 @@ export default function StationsScreen() {
 
           <ScrollView contentContainerStyle={styles.reserveScroll}>
             {/* Step 1: Select EV Vehicle */}
-            <Text style={[styles.reserveSectionTitle, { color: colors.textSecondary }]}>
+            <Text style={[styles.reserveSectionHeading, { color: colors.textSecondary }]}>
               SELECT REGISTERED VEHICLE
             </Text>
 
@@ -735,15 +749,15 @@ export default function StationsScreen() {
                 <View style={{ marginLeft: spacing.sm, flex: 1 }}>
                   <Text style={[styles.noVehicleText, { color: colors.text }]}>No Vehicle Registered</Text>
                   <Text style={[styles.noVehicleSub, { color: colors.textSecondary }]}>
-                    Please add your EV vehicle in the Account tab first.
+                    Please register an EV scooter/vehicle in the Account tab first.
                   </Text>
                 </View>
               </View>
             )}
 
-            {/* Step 2: Time Slot */}
-            <Text style={[styles.reserveSectionTitle, { color: colors.textSecondary, marginTop: spacing.lg }]}>
-              EXPECTED ARRIVAL TIME
+            {/* Step 2: Choose Arrival Time (Matching Reference Image 3) */}
+            <Text style={[styles.reserveSectionHeading, { color: colors.textSecondary, marginTop: spacing.lg }]}>
+              CHOOSE ARRIVAL TIME
             </Text>
 
             <View style={styles.timeOffsetsRow}>
@@ -753,38 +767,43 @@ export default function StationsScreen() {
                   <TouchableOpacity
                     key={mins}
                     style={[
-                      styles.timePill,
+                      styles.timeCapsule,
                       {
-                        backgroundColor: isSelected ? colors.primary : colors.surface,
+                        backgroundColor: isSelected ? colors.primary : colors.card,
                         borderColor: isSelected ? colors.primary : colors.border,
                       },
                     ]}
                     onPress={() => setSelectedTimeOffsetMinutes(mins)}
                     activeOpacity={0.7}
                   >
+                    <Ionicons
+                      name="time-outline"
+                      size={14}
+                      color={isSelected ? colors.primaryForeground : colors.textSecondary}
+                    />
                     <Text
                       style={[
-                        styles.timePillText,
+                        styles.timeCapsuleText,
                         {
                           color: isSelected ? colors.primaryForeground : colors.text,
-                          fontWeight: isSelected ? '700' : '500',
+                          fontWeight: isSelected ? '800' : '600',
                         },
                       ]}
                     >
-                      {mins} mins
+                      {mins} min
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
 
-            {/* Step 3: Reservation Notes */}
-            <Text style={[styles.reserveSectionTitle, { color: colors.textSecondary, marginTop: spacing.lg }]}>
+            {/* Step 3: Reservation Route Notes */}
+            <Text style={[styles.reserveSectionHeading, { color: colors.textSecondary, marginTop: spacing.lg }]}>
               NOTES (OPTIONAL)
             </Text>
 
             <TextInput
-              placeholder="e.g. Arriving on highway route with low charge"
+              placeholder="e.g. Low battery, arriving via highway"
               placeholderTextColor={colors.textMuted}
               value={reservationNotes}
               onChangeText={setReservationNotes}
@@ -804,7 +823,7 @@ export default function StationsScreen() {
               <View style={styles.reserveSummaryRow}>
                 <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Hub Capacity</Text>
                 <Text style={[styles.summaryVal, { color: colors.primary }]}>
-                  {reserveStation?.available_batteries ?? 0} Available
+                  {reserveStation?.available_batteries ?? 0} Ready to Swap
                 </Text>
               </View>
               <View style={styles.reserveSummaryRow}>
@@ -814,22 +833,22 @@ export default function StationsScreen() {
                 </Text>
               </View>
               <View style={styles.reserveSummaryRow}>
-                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Estimated Charge</Text>
+                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Estimated Price</Text>
                 <Text style={[styles.summaryVal, { color: colors.text }]}>
-                  ₹80.00 (or Subscription credit)
+                  ₹80.00 (or Subscription covered)
                 </Text>
               </View>
             </View>
 
-            {/* Confirm Button */}
+            {/* Confirm Capsule Button matching Image 3 Right */}
             <View style={{ marginTop: spacing.xl }}>
               <Button
-                title={isSubmittingReservation ? 'Holding Slot...' : 'Confirm & Reserve Slot'}
+                title={isSubmittingReservation ? 'Holding Slot...' : 'Confirm Booking'}
                 variant="primary"
                 size="lg"
                 loading={isSubmittingReservation}
                 disabled={vehicles.length === 0}
-                icon={<Ionicons name="checkmark-circle-outline" size={18} color={colors.primaryForeground} />}
+                icon={<Ionicons name="checkmark-circle" size={18} color={colors.primaryForeground} />}
                 onPress={handleConfirmReservation}
               />
             </View>
@@ -844,32 +863,32 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  header: {
+  topHeader: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    marginBottom: spacing.md,
+    paddingTop: spacing.xs,
+    marginBottom: spacing.sm,
   },
   headerTitleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  headerTitle: {
-    fontSize: 26,
+  screenTitle: {
+    fontSize: 22,
     fontWeight: '800',
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
   },
-  headerSubtitle: {
-    fontSize: 13,
+  screenSubtitle: {
+    fontSize: 12,
     marginTop: 2,
   },
-  viewTogglePill: {
+  viewSwitchPill: {
     flexDirection: 'row',
     borderRadius: borderRadius.round,
     padding: 3,
     borderWidth: 1,
   },
-  toggleSegment: {
+  switchBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -877,26 +896,34 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: borderRadius.round,
   },
-  toggleSegmentActive: {
+  switchBtnActive: {
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.15,
     shadowRadius: 2,
     elevation: 2,
   },
-  toggleSegmentText: {
-    fontSize: 12,
-    fontWeight: '700',
+  switchText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
-  searchBox: {
+
+  // Search Row
+  searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     marginHorizontal: spacing.lg,
-    paddingHorizontal: spacing.md,
-    height: 44,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
+    gap: spacing.sm,
     marginBottom: spacing.sm,
+  },
+  searchPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    height: 46,
+    borderRadius: borderRadius.round,
+    borderWidth: 1,
   },
   searchInput: {
     flex: 1,
@@ -904,68 +931,64 @@ const styles = StyleSheet.create({
     marginLeft: spacing.sm,
     height: '100%',
   },
+  filterCircleBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+
+  // City Capsules
   cityScrollContainer: {
     marginBottom: spacing.sm,
   },
   cityPillsList: {
     paddingHorizontal: spacing.lg,
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
   },
-  cityPill: {
+  cityCapsule: {
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 2,
+    paddingVertical: 6,
     borderRadius: borderRadius.round,
     borderWidth: 1,
   },
-  cityPillText: {
+  cityCapsuleText: {
     fontSize: 12,
   },
-  listContent: {
+
+  // List View
+  listScroll: {
     padding: spacing.lg,
     paddingTop: spacing.xs,
     paddingBottom: spacing.xxxl + 20,
   },
   stationCard: {
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    padding: spacing.md + 2,
     borderWidth: 1,
     marginBottom: spacing.md,
   },
-  stationTop: {
+  stationTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
   },
-  stationTitleArea: {
+  stationNameArea: {
     flex: 1,
     marginRight: spacing.sm,
   },
   stationName: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   stationAddress: {
     fontSize: 12,
-    marginTop: 3,
+    marginTop: 2,
   },
-  typesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginVertical: spacing.sm,
-  },
-  typeChip: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-    borderRadius: borderRadius.sm,
-    borderWidth: 1,
-  },
-  typeChipText: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  stationMetricsRow: {
+  rackMetricsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -975,78 +998,61 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginTop: spacing.xs,
   },
-  stationMetric: {
+  rackMetricCol: {
     flex: 1,
     alignItems: 'center',
   },
-  metricNumber: {
+  rackMetricNum: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '900',
   },
-  metricLabel: {
+  rackMetricLabel: {
     fontSize: 10,
-    fontWeight: '500',
+    fontWeight: '600',
     marginTop: 2,
   },
-  metricDivider: {
+  rackDivider: {
     width: 1,
     height: 20,
   },
-  cardActionRow: {
+  cardBtnRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
     borderTopWidth: 1,
     marginTop: spacing.md,
     paddingTop: spacing.sm + 2,
   },
-  cardBtnSecondary: {
+  capsuleBtnOutline: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
     paddingVertical: 8,
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.round,
     borderWidth: 1,
   },
-  cardBtnTextSecondary: {
-    fontSize: 12,
-    fontWeight: '600',
+  capsuleBtnOutlineText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
-  cardBtnPrimary: {
-    flex: 1.2,
+  capsuleBtnSolid: {
+    flex: 1.1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
     paddingVertical: 8,
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.round,
   },
-  cardBtnTextPrimary: {
-    fontSize: 12,
-    fontWeight: '700',
+  capsuleBtnSolidText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
-  emptyContainer: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.xxl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    marginVertical: spacing.lg,
-  },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    marginTop: spacing.sm,
-  },
-  emptySubtitle: {
-    fontSize: 13,
-    textAlign: 'center',
-    marginTop: 4,
-  },
+
   // Map View
-  mapContainerScroll: {
+  mapScroll: {
     padding: spacing.lg,
     paddingTop: spacing.xs,
     paddingBottom: spacing.xxxl + 20,
@@ -1068,25 +1074,25 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
   },
-  gridLineHorizontal: {
+  gridHLine: {
     position: 'absolute',
     left: 0,
     right: 0,
     height: 1,
     borderTopWidth: 1,
     borderStyle: 'dashed',
-    top: '15%',
+    top: '20%',
   },
-  gridLineVertical: {
+  gridVLine: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     width: 1,
     borderLeftWidth: 1,
     borderStyle: 'dashed',
-    left: '20%',
+    left: '25%',
   },
-  radarCircleOuter: {
+  radarOuter: {
     width: 130,
     height: 130,
     borderRadius: 65,
@@ -1094,7 +1100,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radarCircleInner: {
+  radarInner: {
     width: 60,
     height: 60,
     borderRadius: 30,
@@ -1102,12 +1108,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  userLocationPulse: {
+  userPulse: {
     width: 14,
     height: 14,
     borderRadius: 7,
   },
-  mapPinsOverlay: {
+  pinsOverlay: {
     position: 'absolute',
     top: 0,
     left: 0,
@@ -1116,70 +1122,78 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mapPinBubble: {
+  mapPinCapsule: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: borderRadius.round,
     borderWidth: 1.5,
     position: 'absolute',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.2,
     shadowRadius: 3,
     elevation: 3,
   },
-  mapPinText: {
+  mapPinNum: {
     fontSize: 11,
     fontWeight: '800',
   },
-  mapLegendBadge: {
+  mapNoticePill: {
     position: 'absolute',
     bottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: borderRadius.round,
     borderWidth: 1,
   },
-  mapLegendText: {
+  mapNoticeText: {
     fontSize: 10,
     fontWeight: '600',
   },
-  sectionHeading: {
+  routeSectionHeading: {
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontWeight: '800',
+    letterSpacing: 0.9,
     marginBottom: spacing.sm,
   },
-  mapStationRowCard: {
+  mapStationCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: spacing.md,
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.lg,
     borderWidth: 1,
     marginBottom: spacing.sm,
   },
-  mapRowInfo: {
+  mapStationInfo: {
     flex: 1,
     marginRight: spacing.sm,
   },
-  mapAvailablePill: {
-    fontSize: 11,
-    fontWeight: '700',
-    marginTop: 4,
+  mapStationName: {
+    fontSize: 15,
+    fontWeight: '800',
   },
-  mapRowActions: {
+  mapStationAddress: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  mapStockPill: {
+    fontSize: 11,
+    fontWeight: '800',
+    marginTop: 3,
+  },
+  mapActionBtns: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs + 2,
+    gap: 6,
   },
-  iconActionBtn: {
+  circleActionBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
@@ -1187,18 +1201,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
   },
-  iconActionBtnPrimary: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
+  pillBookBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: borderRadius.round,
   },
+  pillBookText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+
   // Modal Common
   modalCanvas: {
     flex: 1,
   },
-  modalHeader: {
+  modalSheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1208,7 +1225,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   modalSub: {
     fontSize: 12,
@@ -1249,11 +1266,11 @@ const styles = StyleSheet.create({
   },
   bannerNum: {
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   bannerLabel: {
-    fontSize: 11,
-    fontWeight: '500',
+    fontSize: 10,
+    fontWeight: '600',
     marginTop: 2,
   },
   modalActionsRow: {
@@ -1268,11 +1285,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 10,
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.round,
     borderWidth: 1,
   },
   modalActionBtnText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   modalActionBtnPrimary: {
@@ -1282,16 +1299,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 10,
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.round,
   },
   modalActionBtnTextPrimary: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '800',
   },
-  slotSectionTitle: {
+  slotSectionHeading: {
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontWeight: '800',
+    letterSpacing: 0.9,
     marginBottom: spacing.sm,
   },
   slotGrid: {
@@ -1343,15 +1360,16 @@ const styles = StyleSheet.create({
   slotEmptyText: {
     fontSize: 11,
   },
+
   // Reservation Modal
   reserveScroll: {
     padding: spacing.lg,
     paddingBottom: spacing.xxxl + 20,
   },
-  reserveSectionTitle: {
+  reserveSectionHeading: {
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontWeight: '800',
+    letterSpacing: 0.9,
     marginBottom: spacing.sm,
   },
   vehiclePickList: {
@@ -1384,7 +1402,7 @@ const styles = StyleSheet.create({
   },
   vehicleOptionName: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   vehicleOptionPlate: {
     fontSize: 12,
@@ -1399,7 +1417,7 @@ const styles = StyleSheet.create({
   },
   noVehicleText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   noVehicleSub: {
     fontSize: 11,
@@ -1407,18 +1425,20 @@ const styles = StyleSheet.create({
   },
   timeOffsetsRow: {
     flexDirection: 'row',
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
   },
-  timePill: {
+  timeCapsule: {
     flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
     paddingVertical: 10,
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.round,
     borderWidth: 1,
   },
-  timePillText: {
-    fontSize: 13,
+  timeCapsuleText: {
+    fontSize: 12,
   },
   notesInput: {
     height: 70,
@@ -1429,7 +1449,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   reserveSummaryCard: {
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.lg,
     padding: spacing.md,
     borderWidth: 1,
     marginTop: spacing.lg,
@@ -1445,6 +1465,24 @@ const styles = StyleSheet.create({
   },
   summaryVal: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
+  },
+  emptyContainer: {
+    borderRadius: borderRadius.lg,
+    padding: spacing.xxl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    marginVertical: spacing.lg,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    marginTop: spacing.sm,
+  },
+  emptySubtitle: {
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: 4,
   },
 });

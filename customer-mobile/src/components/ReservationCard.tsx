@@ -158,13 +158,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingVertical: 4,
-    paddingHorizontal: spacing.sm,
-    borderRadius: borderRadius.sm,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: borderRadius.round,
     borderWidth: 1,
   },
   cancelBtnText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });

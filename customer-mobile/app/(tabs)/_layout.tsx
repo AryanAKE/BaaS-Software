@@ -1,6 +1,6 @@
 /**
  * BaaS Customer Mobile — Five Bottom Navigation Tabs
- * iOS-inspired floating / translucent navigation with clear active-tab pill indicators.
+ * Automotive EV-inspired floating navigation with rounded icon badges and active glow.
  * AMOLED pure black (#000000) canvas and organic EV green (#9BEA51 / #16A34A).
  */
 import React from 'react';
@@ -21,17 +21,18 @@ export default function TabsLayout() {
           backgroundColor: colors.tabBarBackground,
           borderTopColor: colors.tabBarBorder,
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 88 : 68,
-          paddingBottom: Platform.OS === 'ios' ? 28 : 10,
+          height: Platform.OS === 'ios' ? 88 : 70,
+          paddingBottom: Platform.OS === 'ios' ? 26 : 10,
           paddingTop: 8,
           elevation: 0,
         },
         tabBarActiveTintColor: colors.tabBarActive,
         tabBarInactiveTintColor: colors.tabBarInactive,
         tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
+          fontSize: 10,
+          fontWeight: '700',
           letterSpacing: 0.2,
+          marginTop: 2,
         },
       }}
     >
@@ -41,11 +42,22 @@ export default function TabsLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.iconWrapper, focused && { backgroundColor: colors.primarySubtle }]}>
+            <View
+              style={[
+                styles.iconBadge,
+                focused && [
+                  styles.iconBadgeActive,
+                  {
+                    backgroundColor: isDark ? '#1C1C1C' : colors.primarySubtle,
+                    borderColor: isDark ? colors.primary : colors.primary,
+                  },
+                ],
+              ]}
+            >
               <Ionicons
                 name={focused ? 'leaf' : 'leaf-outline'}
-                size={20}
-                color={color as string}
+                size={19}
+                color={focused ? colors.primary : color as string}
               />
             </View>
           ),
@@ -58,11 +70,22 @@ export default function TabsLayout() {
         options={{
           title: 'Stations',
           tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.iconWrapper, focused && { backgroundColor: colors.primarySubtle }]}>
+            <View
+              style={[
+                styles.iconBadge,
+                focused && [
+                  styles.iconBadgeActive,
+                  {
+                    backgroundColor: isDark ? '#1C1C1C' : colors.primarySubtle,
+                    borderColor: isDark ? colors.primary : colors.primary,
+                  },
+                ],
+              ]}
+            >
               <Ionicons
                 name={focused ? 'compass' : 'compass-outline'}
-                size={21}
-                color={color as string}
+                size={20}
+                color={focused ? colors.primary : color as string}
               />
             </View>
           ),
@@ -75,11 +98,22 @@ export default function TabsLayout() {
         options={{
           title: 'Battery',
           tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.iconWrapper, focused && { backgroundColor: colors.primarySubtle }]}>
+            <View
+              style={[
+                styles.iconBadge,
+                focused && [
+                  styles.iconBadgeActive,
+                  {
+                    backgroundColor: isDark ? '#1C1C1C' : colors.primarySubtle,
+                    borderColor: isDark ? colors.primary : colors.primary,
+                  },
+                ],
+              ]}
+            >
               <Ionicons
                 name={focused ? 'flash' : 'flash-outline'}
-                size={20}
-                color={color as string}
+                size={19}
+                color={focused ? colors.primary : color as string}
               />
             </View>
           ),
@@ -92,11 +126,22 @@ export default function TabsLayout() {
         options={{
           title: 'Activity',
           tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.iconWrapper, focused && { backgroundColor: colors.primarySubtle }]}>
+            <View
+              style={[
+                styles.iconBadge,
+                focused && [
+                  styles.iconBadgeActive,
+                  {
+                    backgroundColor: isDark ? '#1C1C1C' : colors.primarySubtle,
+                    borderColor: isDark ? colors.primary : colors.primary,
+                  },
+                ],
+              ]}
+            >
               <Ionicons
                 name={focused ? 'time' : 'time-outline'}
-                size={20}
-                color={color as string}
+                size={19}
+                color={focused ? colors.primary : color as string}
               />
             </View>
           ),
@@ -109,11 +154,22 @@ export default function TabsLayout() {
         options={{
           title: 'Account',
           tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.iconWrapper, focused && { backgroundColor: colors.primarySubtle }]}>
+            <View
+              style={[
+                styles.iconBadge,
+                focused && [
+                  styles.iconBadgeActive,
+                  {
+                    backgroundColor: isDark ? '#1C1C1C' : colors.primarySubtle,
+                    borderColor: isDark ? colors.primary : colors.primary,
+                  },
+                ],
+              ]}
+            >
               <Ionicons
                 name={focused ? 'person' : 'person-outline'}
-                size={20}
-                color={color as string}
+                size={19}
+                color={focused ? colors.primary : color as string}
               />
             </View>
           ),
@@ -124,11 +180,16 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  iconWrapper: {
-    paddingHorizontal: 12,
-    paddingVertical: 3,
+  iconBadge: {
+    width: 38,
+    height: 30,
     borderRadius: borderRadius.round,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  iconBadgeActive: {
+    borderWidth: 1,
   },
 });

@@ -1,13 +1,13 @@
 /**
  * BaaS Customer Mobile — Account & Settings Tab
- * Features:
- * - Customer Profile & Editable Information (PATCH /api/v1/customers/me)
- * - Vehicle Management: View, Add Vehicle modal, Delete Vehicle (POST/DELETE /api/v1/customers/me/vehicles)
- * - Subscription Management: Current plan, Pay-per-swap fallback, Plans Catalog with Subscribe action
- * - Appearance Selector: AMOLED Pure Black / Light / System
- * - Backend API Host Configurator (for laptop LAN IP on physical iPhone Expo Go)
- * - Secure Sign Out
- * Modern Organic EV design (AMOLED Pure Black & Clean Light Mode).
+ * Visual style inspired by high-end modern EV automotive reference:
+ * - Customer profile card with verified badge and capsule edit action.
+ * - Floating capsule pill theme mode switcher (AMOLED Dark, Pure Light, System).
+ * - Registered EV vehicles cards with battery spec, capacity, and capsule register button.
+ * - Subscription management & plans catalog with capsule subscribe/switch actions.
+ * - Backend API host configuration modal.
+ * - Prominent capsule sign out action.
+ * Modern Organic EV design (AMOLED Pure Black & Clean White).
  */
 import React, { useState, useEffect } from 'react';
 import {
@@ -37,7 +37,7 @@ import { getApiBaseUrl, setApiBaseUrl, resetApiBaseUrl } from '../../src/constan
 import { Plan } from '../../src/types/api';
 
 export default function AccountScreen() {
-  const { colors, themeMode, setThemeMode } = useTheme();
+  const { colors, themeMode, setThemeMode, isDark } = useTheme();
   const { user, refreshProfile, logout } = useAuth();
   const queryClient = useQueryClient();
 
@@ -292,9 +292,9 @@ export default function AccountScreen() {
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       {/* Top Header */}
-      <View style={styles.header}>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>Account & Settings</Text>
-        <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>
+      <View style={styles.topHeader}>
+        <Text style={[styles.screenTitle, { color: colors.text }]}>Account & Settings</Text>
+        <Text style={[styles.screenSubtitle, { color: colors.textSecondary }]}>
           Manage profile, registered vehicles, subscriptions and preferences
         </Text>
       </View>
@@ -303,7 +303,7 @@ export default function AccountScreen() {
         {/* Profile Card */}
         <View style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.profileTopRow}>
-            <View style={[styles.avatar, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
+            <View style={[styles.avatarCircle, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
               <Text style={[styles.avatarText, { color: colors.primary }]}>
                 {getInitials(user?.full_name)}
               </Text>
@@ -318,27 +318,27 @@ export default function AccountScreen() {
             </View>
           </View>
 
-          <View style={[styles.profileDivider, { backgroundColor: colors.borderSubtle }]} />
+          <View style={[styles.cardDividerSubtle, { backgroundColor: colors.borderSubtle }]} />
 
           <View style={styles.profileBottomRow}>
             <StatusBadge status="ACTIVE" label="VERIFIED EV OWNER" size="sm" />
             <TouchableOpacity
-              style={[styles.editProfileBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              style={[styles.editCapsuleBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
               onPress={() => setShowEditProfileModal(true)}
               activeOpacity={0.7}
             >
               <Ionicons name="create-outline" size={14} color={colors.primary} />
-              <Text style={[styles.editProfileText, { color: colors.primary }]}>Edit Profile</Text>
+              <Text style={[styles.editCapsuleText, { color: colors.primary }]}>Edit Profile</Text>
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* ── Section 1: Appearance & Theme Selector ─────────────────────────── */}
+        {/* ── Section 1: Appearance & Theme Switcher (Floating Capsule) ──────── */}
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>APPEARANCE (THEME)</Text>
+          <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>APPEARANCE (THEME)</Text>
         </View>
 
-        <View style={[styles.themeSelectorCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={[styles.themeCapsuleBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {(['dark', 'light', 'system'] as ThemeMode[]).map((mode) => {
             const isSelected = themeMode === mode;
             let modeTitle = 'AMOLED Dark';
@@ -355,10 +355,10 @@ export default function AccountScreen() {
               <TouchableOpacity
                 key={mode}
                 style={[
-                  styles.themeOptionBtn,
+                  styles.themePill,
                   {
-                    backgroundColor: isSelected ? colors.primarySubtle : colors.surface,
-                    borderColor: isSelected ? colors.primary : colors.borderSubtle,
+                    backgroundColor: isSelected ? (isDark ? '#1F1F1F' : colors.primarySubtle) : 'transparent',
+                    borderColor: isSelected ? colors.primary : 'transparent',
                   },
                 ]}
                 onPress={() => setThemeMode(mode)}
@@ -366,15 +366,15 @@ export default function AccountScreen() {
               >
                 <Ionicons
                   name={modeIcon}
-                  size={16}
+                  size={15}
                   color={isSelected ? colors.primary : colors.textSecondary}
                 />
                 <Text
                   style={[
-                    styles.themeOptionText,
+                    styles.themePillText,
                     {
                       color: isSelected ? colors.primary : colors.text,
-                      fontWeight: isSelected ? '700' : '500',
+                      fontWeight: isSelected ? '800' : '600',
                     },
                   ]}
                 >
@@ -387,16 +387,16 @@ export default function AccountScreen() {
 
         {/* ── Section 2: Registered EV Vehicles ─────────────────────────────── */}
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+          <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>
             REGISTERED EV VEHICLES ({vehicles.length})
           </Text>
           <TouchableOpacity onPress={() => setShowAddVehicleModal(true)} activeOpacity={0.7}>
-            <Text style={[styles.sectionLink, { color: colors.primary }]}>+ Add Vehicle</Text>
+            <Text style={[styles.sectionLinkText, { color: colors.primary }]}>+ Add Vehicle</Text>
           </TouchableOpacity>
         </View>
 
         {vehiclesLoading ? (
-          <SkeletonLoader height={70} borderRadiusValue={borderRadius.md} style={{ marginBottom: 10 }} />
+          <SkeletonLoader height={70} borderRadiusValue={borderRadius.lg} style={{ marginBottom: 10 }} />
         ) : vehicles.length > 0 ? (
           vehicles.map((v) => (
             <View
@@ -420,9 +420,9 @@ export default function AccountScreen() {
                   </Text>
                 </View>
 
-                {/* Delete vehicle action */}
+                {/* Circular Delete Vehicle Button */}
                 <TouchableOpacity
-                  style={[styles.deleteVehicleBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  style={[styles.deleteCircleBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
                   onPress={() => handleDeleteVehicle(v.id, `${v.make} ${v.model}`)}
                   activeOpacity={0.7}
                   disabled={deletingVehicleId === v.id}
@@ -430,12 +430,12 @@ export default function AccountScreen() {
                   {deletingVehicleId === v.id ? (
                     <ActivityIndicator size="small" color={colors.danger} />
                   ) : (
-                    <Ionicons name="trash-outline" size={16} color={colors.danger} />
+                    <Ionicons name="trash-outline" size={15} color={colors.danger} />
                   )}
                 </TouchableOpacity>
               </View>
 
-              <View style={[styles.vehicleDivider, { backgroundColor: colors.borderSubtle }]} />
+              <View style={[styles.cardDividerSubtle, { backgroundColor: colors.borderSubtle }]} />
 
               <View style={styles.vehicleBottom}>
                 <View>
@@ -461,7 +461,7 @@ export default function AccountScreen() {
 
         {/* ── Section 3: Subscription & Plans ───────────────────────────────── */}
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>SUBSCRIPTION & PLANS</Text>
+          <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>SUBSCRIPTION & PLANS</Text>
         </View>
 
         <View style={[styles.subCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -479,12 +479,12 @@ export default function AccountScreen() {
               <View style={styles.subStatsRow}>
                 <Text style={[styles.subStatText, { color: colors.textSecondary }]}>
                   Remaining Swaps:{' '}
-                  <Text style={{ color: colors.primary, fontWeight: '700' }}>
+                  <Text style={{ color: colors.primary, fontWeight: '800' }}>
                     {activeSub.remaining_swaps !== null ? `${activeSub.remaining_swaps} Swaps` : 'Unlimited'}
                   </Text>
                 </Text>
                 <Text style={[styles.subStatText, { color: colors.textSecondary }]}>
-                  Renews: <Text style={{ color: colors.text, fontWeight: '600' }}>{formatDate(activeSub.expires_at)}</Text>
+                  Renews: <Text style={{ color: colors.text, fontWeight: '700' }}>{formatDate(activeSub.expires_at)}</Text>
                 </Text>
               </View>
             </View>
@@ -510,7 +510,7 @@ export default function AccountScreen() {
 
         {/* ── Section 4: Network & Settings ─────────────────────────────────── */}
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>NETWORK & CONNECTIVITY</Text>
+          <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>NETWORK & CONNECTIVITY</Text>
         </View>
 
         <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -520,7 +520,9 @@ export default function AccountScreen() {
             activeOpacity={0.7}
           >
             <View style={styles.settingLeft}>
-              <Ionicons name="wifi-outline" size={18} color={colors.primary} />
+              <View style={[styles.settingIconCircle, { backgroundColor: colors.primarySubtle }]}>
+                <Ionicons name="wifi" size={16} color={colors.primary} />
+              </View>
               <View style={{ marginLeft: spacing.md, flex: 1 }}>
                 <Text style={[styles.settingTitle, { color: colors.text }]}>Backend API Host</Text>
                 <Text style={[styles.settingSub, { color: colors.textSecondary }]} numberOfLines={1}>
@@ -749,7 +751,7 @@ export default function AccountScreen() {
                     </Text>
                   </View>
 
-                  <View style={[styles.planCardDivider, { backgroundColor: colors.borderSubtle }]} />
+                  <View style={[styles.cardDividerSubtle, { backgroundColor: colors.borderSubtle }]} />
 
                   <View style={styles.planFeatureRow}>
                     <View style={styles.planFeature}>
@@ -842,18 +844,18 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  header: {
+  topHeader: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    marginBottom: spacing.md,
+    paddingTop: spacing.xs,
+    marginBottom: spacing.sm,
   },
-  headerTitle: {
-    fontSize: 26,
+  screenTitle: {
+    fontSize: 22,
     fontWeight: '800',
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
   },
-  headerSubtitle: {
-    fontSize: 13,
+  screenSubtitle: {
+    fontSize: 12,
     marginTop: 2,
   },
   scrollContent: {
@@ -862,7 +864,7 @@ const styles = StyleSheet.create({
   },
   profileCard: {
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    padding: spacing.md + 2,
     borderWidth: 1,
     marginBottom: spacing.md,
   },
@@ -870,7 +872,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  avatar: {
+  avatarCircle: {
     width: 52,
     height: 52,
     borderRadius: 26,
@@ -880,7 +882,7 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   profileTextCol: {
     flex: 1,
@@ -898,7 +900,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
   },
-  profileDivider: {
+  cardDividerSubtle: {
     height: 1,
     marginVertical: spacing.md,
   },
@@ -907,18 +909,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  editProfileBtn: {
+  editCapsuleBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: spacing.sm + 2,
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: borderRadius.round,
     borderWidth: 1,
   },
-  editProfileText: {
+  editCapsuleText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -927,39 +929,38 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     marginBottom: spacing.sm,
   },
-  sectionTitle: {
+  sectionHeading: {
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontWeight: '800',
+    letterSpacing: 0.9,
   },
-  sectionLink: {
+  sectionLinkText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
   },
-  themeSelectorCard: {
+  themeCapsuleBar: {
     flexDirection: 'row',
-    borderRadius: borderRadius.lg,
+    borderRadius: borderRadius.round,
     padding: 3,
     borderWidth: 1,
     marginBottom: spacing.md,
-    gap: 4,
   },
-  themeOptionBtn: {
+  themePill: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    paddingVertical: 10,
-    borderRadius: borderRadius.md,
+    paddingVertical: 8,
+    borderRadius: borderRadius.round,
     borderWidth: 1,
   },
-  themeOptionText: {
+  themePillText: {
     fontSize: 11,
   },
   vehicleCard: {
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    padding: spacing.md + 2,
     borderWidth: 1,
     marginBottom: spacing.sm,
   },
@@ -979,7 +980,7 @@ const styles = StyleSheet.create({
   },
   vehicleName: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   primaryPill: {
     paddingHorizontal: 6,
@@ -988,23 +989,19 @@ const styles = StyleSheet.create({
   },
   primaryPillText: {
     fontSize: 9,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   vehiclePlate: {
     fontSize: 12,
     marginTop: 2,
   },
-  deleteVehicleBtn: {
+  deleteCircleBtn: {
     width: 32,
     height: 32,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-  },
-  vehicleDivider: {
-    height: 1,
-    marginVertical: spacing.sm + 2,
   },
   vehicleBottom: {
     flexDirection: 'row',
@@ -1013,17 +1010,17 @@ const styles = StyleSheet.create({
   },
   vLabel: {
     fontSize: 9,
-    fontWeight: '700',
+    fontWeight: '800',
     letterSpacing: 0.5,
   },
   vVal: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
     marginTop: 2,
   },
   subCard: {
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    padding: spacing.md + 2,
     borderWidth: 1,
     marginBottom: spacing.md,
   },
@@ -1034,7 +1031,7 @@ const styles = StyleSheet.create({
   },
   subPlanTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   subPlanCycle: {
     fontSize: 12,
@@ -1064,9 +1061,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flex: 1,
   },
+  settingIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   settingTitle: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   settingSub: {
     fontSize: 11,
@@ -1075,10 +1079,11 @@ const styles = StyleSheet.create({
   logoutWrapper: {
     marginTop: spacing.lg,
   },
-  // Modal Common
+
+  // Modals
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: 'rgba(0,0,0,0.7)',
     justifyContent: 'center',
     padding: spacing.lg,
   },
@@ -1095,7 +1100,7 @@ const styles = StyleSheet.create({
   },
   modalBoxTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   modalBoxDesc: {
     fontSize: 12,
@@ -1120,7 +1125,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   modalSub: {
     fontSize: 12,
@@ -1144,7 +1149,7 @@ const styles = StyleSheet.create({
   },
   planCard: {
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    padding: spacing.md + 2,
     borderWidth: 1.5,
     marginBottom: spacing.md,
   },
@@ -1155,7 +1160,7 @@ const styles = StyleSheet.create({
   },
   planCardName: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   planCardDesc: {
     fontSize: 12,
@@ -1163,11 +1168,7 @@ const styles = StyleSheet.create({
   },
   planPrice: {
     fontSize: 16,
-    fontWeight: '800',
-  },
-  planCardDivider: {
-    height: 1,
-    marginVertical: spacing.sm,
+    fontWeight: '900',
   },
   planFeatureRow: {
     gap: 4,

@@ -168,7 +168,7 @@ export const Button: React.FC<ButtonProps> = ({
 
 const styles = StyleSheet.create({
   base: {
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.round,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',

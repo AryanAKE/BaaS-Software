@@ -1,7 +1,12 @@
 /**
  * BaaS Customer Mobile — Activity Tab
- * Unified timeline for Reservations (Upcoming & History with Cancellation), Completed Battery Swaps, and Transactions.
- * Modern Organic EV design (AMOLED Pure Black & Clean Light Mode).
+ * Visual style inspired by high-end modern EV automotive reference:
+ * - Floating segmented capsule switcher (Reservations, Swaps, Billing).
+ * - High-contrast automotive typography with uppercase micro-labels.
+ * - Interactive cancellation flow with confirmation dialog and cache invalidation.
+ * - Completed swap records with SOC given, health SOH, and cost.
+ * - Billing statement cards with gateway transaction references.
+ * Modern Organic EV design (AMOLED Pure Black & Clean White).
  */
 import React, { useState } from 'react';
 import {
@@ -28,7 +33,7 @@ import { spacing, borderRadius } from '../../src/constants/theme';
 
 export default function ActivityScreen() {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<'RESERVATIONS' | 'SWAPS' | 'TRANSACTIONS'>('RESERVATIONS');
@@ -119,26 +124,26 @@ export default function ActivityScreen() {
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       {/* Top Header */}
-      <View style={styles.header}>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>Activity Center</Text>
-        <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>
+      <View style={styles.topHeader}>
+        <Text style={[styles.screenTitle, { color: colors.text }]}>Activity Center</Text>
+        <Text style={[styles.screenSubtitle, { color: colors.textSecondary }]}>
           Track reservations, physical swaps and payment statements
         </Text>
       </View>
 
-      {/* Segmented Tab Bar */}
-      <View style={[styles.segmentContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      {/* Floating Segmented Capsule Switcher matching Reference */}
+      <View style={[styles.segmentCapsuleBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <TouchableOpacity
           style={[
-            styles.segmentBtn,
-            activeTab === 'RESERVATIONS' && [styles.segmentBtnActive, { backgroundColor: colors.card }],
+            styles.segmentPill,
+            activeTab === 'RESERVATIONS' && [styles.segmentPillActive, { backgroundColor: isDark ? '#1F1F1F' : colors.primarySubtle }],
           ]}
           onPress={() => setActiveTab('RESERVATIONS')}
           activeOpacity={0.7}
         >
           <Text
             style={[
-              styles.segmentText,
+              styles.segmentPillText,
               { color: activeTab === 'RESERVATIONS' ? colors.primary : colors.textSecondary },
             ]}
           >
@@ -148,15 +153,15 @@ export default function ActivityScreen() {
 
         <TouchableOpacity
           style={[
-            styles.segmentBtn,
-            activeTab === 'SWAPS' && [styles.segmentBtnActive, { backgroundColor: colors.card }],
+            styles.segmentPill,
+            activeTab === 'SWAPS' && [styles.segmentPillActive, { backgroundColor: isDark ? '#1F1F1F' : colors.primarySubtle }],
           ]}
           onPress={() => setActiveTab('SWAPS')}
           activeOpacity={0.7}
         >
           <Text
             style={[
-              styles.segmentText,
+              styles.segmentPillText,
               { color: activeTab === 'SWAPS' ? colors.primary : colors.textSecondary },
             ]}
           >
@@ -166,15 +171,15 @@ export default function ActivityScreen() {
 
         <TouchableOpacity
           style={[
-            styles.segmentBtn,
-            activeTab === 'TRANSACTIONS' && [styles.segmentBtnActive, { backgroundColor: colors.card }],
+            styles.segmentPill,
+            activeTab === 'TRANSACTIONS' && [styles.segmentPillActive, { backgroundColor: isDark ? '#1F1F1F' : colors.primarySubtle }],
           ]}
           onPress={() => setActiveTab('TRANSACTIONS')}
           activeOpacity={0.7}
         >
           <Text
             style={[
-              styles.segmentText,
+              styles.segmentPillText,
               { color: activeTab === 'TRANSACTIONS' ? colors.primary : colors.textSecondary },
             ]}
           >
@@ -200,8 +205,8 @@ export default function ActivityScreen() {
           <View>
             {resLoading ? (
               <View>
-                <SkeletonLoader height={110} borderRadiusValue={borderRadius.md} style={{ marginBottom: 10 }} />
-                <SkeletonLoader height={110} borderRadiusValue={borderRadius.md} />
+                <SkeletonLoader height={110} borderRadiusValue={borderRadius.lg} style={{ marginBottom: 10 }} />
+                <SkeletonLoader height={110} borderRadiusValue={borderRadius.lg} />
               </View>
             ) : reservations.length > 0 ? (
               <View>
@@ -254,8 +259,8 @@ export default function ActivityScreen() {
           <View>
             {swapsLoading ? (
               <View>
-                <SkeletonLoader height={90} borderRadiusValue={borderRadius.md} style={{ marginBottom: 10 }} />
-                <SkeletonLoader height={90} borderRadiusValue={borderRadius.md} />
+                <SkeletonLoader height={90} borderRadiusValue={borderRadius.lg} style={{ marginBottom: 10 }} />
+                <SkeletonLoader height={90} borderRadiusValue={borderRadius.lg} />
               </View>
             ) : swaps.length > 0 ? (
               swaps.map((sw) => (
@@ -316,7 +321,7 @@ export default function ActivityScreen() {
           <View>
             {txLoading ? (
               <View>
-                <SkeletonLoader height={80} borderRadiusValue={borderRadius.md} />
+                <SkeletonLoader height={80} borderRadiusValue={borderRadius.lg} />
               </View>
             ) : transactions.length > 0 ? (
               transactions.map((tx) => (
@@ -372,44 +377,44 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  header: {
+  topHeader: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    marginBottom: spacing.md,
+    paddingTop: spacing.xs,
+    marginBottom: spacing.sm,
   },
-  headerTitle: {
-    fontSize: 26,
+  screenTitle: {
+    fontSize: 22,
     fontWeight: '800',
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
   },
-  headerSubtitle: {
-    fontSize: 13,
+  screenSubtitle: {
+    fontSize: 12,
     marginTop: 2,
   },
-  segmentContainer: {
+  segmentCapsuleBar: {
     flexDirection: 'row',
     marginHorizontal: spacing.lg,
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.round,
     padding: 3,
     borderWidth: 1,
     marginBottom: spacing.md,
   },
-  segmentBtn: {
+  segmentPill: {
     flex: 1,
     paddingVertical: spacing.sm,
     alignItems: 'center',
-    borderRadius: borderRadius.sm,
+    borderRadius: borderRadius.round,
   },
-  segmentBtnActive: {
+  segmentPillActive: {
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
+    shadowOpacity: 0.12,
     shadowRadius: 2,
     elevation: 2,
   },
-  segmentText: {
+  segmentPillText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   scrollContent: {
     paddingHorizontal: spacing.lg,
@@ -417,13 +422,13 @@ const styles = StyleSheet.create({
   },
   sectionSubtitle: {
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontWeight: '800',
+    letterSpacing: 0.9,
     marginBottom: spacing.sm,
   },
   itemCard: {
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    padding: spacing.md + 2,
     borderWidth: 1,
     marginBottom: spacing.sm + 2,
   },
@@ -438,7 +443,7 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   cardSub: {
     fontSize: 12,
@@ -458,13 +463,13 @@ const styles = StyleSheet.create({
   },
   infoLabel: {
     fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.4,
+    fontWeight: '800',
+    letterSpacing: 0.5,
     marginBottom: 2,
   },
   infoVal: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   infoValMono: {
     fontSize: 11,

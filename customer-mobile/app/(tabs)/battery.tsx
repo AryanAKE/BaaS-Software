@@ -1,8 +1,12 @@
 /**
  * BaaS Customer Mobile — Battery Passport & Live BMS Telemetry Tab
- * Dedicated screen for battery health, time-series telemetry records, passport specs, and safety alerts.
- * Features live WebSocket stream via useBatteryWebSocket with clear distinction from REST polling.
- * Modern Organic EV design (AMOLED Pure Black & Clean Light Mode).
+ * Visual style inspired by high-end modern EV automotive reference:
+ * - Live BMS stream indicator banner with radar dot.
+ * - Hero vertical battery capsule with animated EV green fill.
+ * - 4-tile automotive metric cards (Health, Voltage, Temp, Current).
+ * - Segmented capsule pill tab switcher (Telemetry, Passport, History, Alerts).
+ * - Real-time WebSocket packet stream and Digital Product Passport specifications.
+ * Modern Organic EV design (AMOLED Pure Black & Clean White).
  */
 import React, { useState, useMemo } from 'react';
 import {
@@ -27,7 +31,7 @@ import { EmptyState } from '../../src/components/EmptyState';
 import { spacing, borderRadius } from '../../src/constants/theme';
 
 export default function BatteryScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const [activeSegment, setActiveSegment] = useState<'TELEMETRY' | 'PASSPORT' | 'HISTORY' | 'ALERTS'>('TELEMETRY');
 
   // 1. Current Swapped Battery
@@ -64,7 +68,7 @@ export default function BatteryScreen() {
     queryKey: ['batteryTelemetry', batteryUid],
     queryFn: () => (batteryUid ? batteryApi.getBatteryTelemetry(batteryUid, 20) : []),
     enabled: !!batteryUid,
-    refetchInterval: isWsConnected ? false : 15000, // Disable REST polling when WebSocket is live!
+    refetchInterval: isWsConnected ? false : 15000,
   });
 
   // 4. Safety Alerts (REST + WebSocket combined)
@@ -143,11 +147,11 @@ export default function BatteryScreen() {
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       {/* Top Header */}
-      <View style={styles.header}>
+      <View style={styles.topHeader}>
         <View>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>Battery BMS</Text>
-          <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>
-            Live telemetry, passport data and thermal safety monitoring
+          <Text style={[styles.screenTitle, { color: colors.text }]}>Battery BMS</Text>
+          <Text style={[styles.screenSubtitle, { color: colors.textSecondary }]}>
+            Live telemetry, passport specs and thermal safety monitoring
           </Text>
         </View>
       </View>
@@ -167,9 +171,9 @@ export default function BatteryScreen() {
         {/* ── Real-Time Connection Status Indicator Banner ───────────────────── */}
         <TouchableOpacity
           style={[
-            styles.streamStatusBanner,
+            styles.streamStatusCard,
             {
-              backgroundColor: isWsConnected ? colors.primarySubtle : colors.surface,
+              backgroundColor: isWsConnected ? colors.primarySubtle : colors.card,
               borderColor: isWsConnected ? colors.primary : colors.border,
             },
           ]}
@@ -179,14 +183,14 @@ export default function BatteryScreen() {
           <View style={styles.bannerLeft}>
             <View
               style={[
-                styles.streamDot,
+                styles.pulsingDot,
                 { backgroundColor: isWsConnected ? colors.primary : colors.textMuted },
               ]}
             />
             <View>
               <Text
                 style={[
-                  styles.streamTitle,
+                  styles.streamHeading,
                   { color: isWsConnected ? colors.primary : colors.text },
                 ]}
               >
@@ -194,28 +198,28 @@ export default function BatteryScreen() {
                   ? 'LIVE BMS STREAM (WebSocket Active)'
                   : 'REST TELEMETRY (Periodic Polling)'}
               </Text>
-              <Text style={[styles.streamSubtitle, { color: colors.textSecondary }]}>
+              <Text style={[styles.streamTimestamp, { color: colors.textSecondary }]}>
                 {isWsConnected
                   ? lastEventTime
                     ? `Last tick: ${lastEventTime.toLocaleTimeString()}`
-                    : 'Awaiting telemetry tick...'
+                    : 'Awaiting BMS broadcast tick...'
                   : 'Tap to connect live WebSocket stream'}
               </Text>
             </View>
           </View>
 
-          <View style={styles.bannerRight}>
+          <View style={[styles.streamIconCircle, { backgroundColor: colors.surface }]}>
             <Ionicons
               name={isWsConnected ? 'radio' : 'cloud-offline-outline'}
-              size={18}
+              size={16}
               color={isWsConnected ? colors.primary : colors.textSecondary}
             />
           </View>
         </TouchableOpacity>
 
-        {/* Main Battery Gauge Card (Detailed Mode with Live Telemetry injection) */}
+        {/* ── Hero Battery Gauge Card with Capsule ───────────────────────────── */}
         {batteryLoading ? (
-          <SkeletonLoader height={220} borderRadiusValue={borderRadius.lg} style={{ marginBottom: spacing.lg }} />
+          <SkeletonLoader height={240} borderRadiusValue={borderRadius.lg} style={{ marginBottom: spacing.lg }} />
         ) : (
           <BatteryGauge
             battery={battery ? { ...battery, status: (liveStatus as any) || battery.status } : null}
@@ -225,19 +229,19 @@ export default function BatteryScreen() {
           />
         )}
 
-        {/* Segmented Navigation Control */}
-        <View style={[styles.segmentContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        {/* ── Capsule Segmented Control Bar ──────────────────────────────────── */}
+        <View style={[styles.segmentCapsuleBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <TouchableOpacity
             style={[
-              styles.segmentBtn,
-              activeSegment === 'TELEMETRY' && [styles.segmentBtnActive, { backgroundColor: colors.card }],
+              styles.segmentPill,
+              activeSegment === 'TELEMETRY' && [styles.segmentPillActive, { backgroundColor: isDark ? '#1F1F1F' : colors.primarySubtle }],
             ]}
             onPress={() => setActiveSegment('TELEMETRY')}
             activeOpacity={0.7}
           >
             <Text
               style={[
-                styles.segmentText,
+                styles.segmentPillText,
                 { color: activeSegment === 'TELEMETRY' ? colors.primary : colors.textSecondary },
               ]}
             >
@@ -247,15 +251,15 @@ export default function BatteryScreen() {
 
           <TouchableOpacity
             style={[
-              styles.segmentBtn,
-              activeSegment === 'PASSPORT' && [styles.segmentBtnActive, { backgroundColor: colors.card }],
+              styles.segmentPill,
+              activeSegment === 'PASSPORT' && [styles.segmentPillActive, { backgroundColor: isDark ? '#1F1F1F' : colors.primarySubtle }],
             ]}
             onPress={() => setActiveSegment('PASSPORT')}
             activeOpacity={0.7}
           >
             <Text
               style={[
-                styles.segmentText,
+                styles.segmentPillText,
                 { color: activeSegment === 'PASSPORT' ? colors.primary : colors.textSecondary },
               ]}
             >
@@ -265,15 +269,15 @@ export default function BatteryScreen() {
 
           <TouchableOpacity
             style={[
-              styles.segmentBtn,
-              activeSegment === 'HISTORY' && [styles.segmentBtnActive, { backgroundColor: colors.card }],
+              styles.segmentPill,
+              activeSegment === 'HISTORY' && [styles.segmentPillActive, { backgroundColor: isDark ? '#1F1F1F' : colors.primarySubtle }],
             ]}
             onPress={() => setActiveSegment('HISTORY')}
             activeOpacity={0.7}
           >
             <Text
               style={[
-                styles.segmentText,
+                styles.segmentPillText,
                 { color: activeSegment === 'HISTORY' ? colors.primary : colors.textSecondary },
               ]}
             >
@@ -283,15 +287,15 @@ export default function BatteryScreen() {
 
           <TouchableOpacity
             style={[
-              styles.segmentBtn,
-              activeSegment === 'ALERTS' && [styles.segmentBtnActive, { backgroundColor: colors.card }],
+              styles.segmentPill,
+              activeSegment === 'ALERTS' && [styles.segmentPillActive, { backgroundColor: isDark ? '#1F1F1F' : colors.primarySubtle }],
             ]}
             onPress={() => setActiveSegment('ALERTS')}
             activeOpacity={0.7}
           >
             <Text
               style={[
-                styles.segmentText,
+                styles.segmentPillText,
                 { color: activeSegment === 'ALERTS' ? colors.primary : colors.textSecondary },
               ]}
             >
@@ -303,20 +307,20 @@ export default function BatteryScreen() {
         {/* ── Segment 1: Live Telemetry Stream ─────────────────────────────────── */}
         {activeSegment === 'TELEMETRY' && (
           <View>
-            <View style={styles.sectionTitleRow}>
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>
                 BMS TELEMETRY TICKS ({combinedTelemetry.length})
               </Text>
-              <View style={styles.liveTag}>
+              <View style={styles.liveStreamBadge}>
                 <View
                   style={[
-                    styles.liveDot,
+                    styles.streamDotMini,
                     { backgroundColor: isWsConnected ? colors.primary : colors.textMuted },
                   ]}
                 />
                 <Text
                   style={[
-                    styles.liveTagText,
+                    styles.streamTagText,
                     { color: isWsConnected ? colors.primary : colors.textSecondary },
                   ]}
                 >
@@ -326,7 +330,7 @@ export default function BatteryScreen() {
             </View>
 
             {telemetryLoading && !liveTelemetry ? (
-              <SkeletonLoader height={70} borderRadiusValue={borderRadius.md} />
+              <SkeletonLoader height={70} borderRadiusValue={borderRadius.lg} />
             ) : combinedTelemetry.length > 0 ? (
               combinedTelemetry.slice(0, 10).map((record) => {
                 const isDischarging = record.current < 0;
@@ -338,7 +342,7 @@ export default function BatteryScreen() {
                     <View style={styles.telemLeft}>
                       <View
                         style={[
-                          styles.telemIconBox,
+                          styles.telemIconCircle,
                           {
                             backgroundColor: record.is_charging
                               ? colors.primarySubtle
@@ -357,7 +361,7 @@ export default function BatteryScreen() {
                           {formatTime(record.recorded_at)}
                         </Text>
                         <Text style={[styles.telemMode, { color: colors.textSecondary }]}>
-                          {record.is_charging ? 'Station Charging' : isDischarging ? 'Vehicle Discharge' : 'Idle Pack'}
+                          {record.is_charging ? 'Station Charging' : isDischarging ? 'Vehicle Draw' : 'Standby Pack'}
                         </Text>
                       </View>
                     </View>
@@ -396,7 +400,7 @@ export default function BatteryScreen() {
                 title="No Telemetry Stream"
                 description={
                   battery
-                    ? 'Awaiting telemetry packet from vehicle BMS or station rack...'
+                    ? 'Awaiting telemetry tick from vehicle BMS or station rack...'
                     : 'Swap a battery at any station to initiate live BMS telemetry.'
                 }
               />
@@ -407,8 +411,8 @@ export default function BatteryScreen() {
         {/* ── Segment 2: Battery Passport Specifications ──────────────────────── */}
         {activeSegment === 'PASSPORT' && (
           <View>
-            <View style={styles.sectionTitleRow}>
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>
                 DIGITAL PRODUCT PASSPORT (DPP SPECIFICATIONS)
               </Text>
             </View>
@@ -490,14 +494,14 @@ export default function BatteryScreen() {
         {/* ── Segment 3: Battery History ──────────────────────────────────────── */}
         {activeSegment === 'HISTORY' && (
           <View>
-            <View style={styles.sectionTitleRow}>
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>
                 SWAP & CYCLE HISTORY ({swapHistory.length})
               </Text>
             </View>
 
             {historyLoading ? (
-              <SkeletonLoader height={80} borderRadiusValue={borderRadius.md} />
+              <SkeletonLoader height={80} borderRadiusValue={borderRadius.lg} />
             ) : swapHistory.length > 0 ? (
               swapHistory.map((item) => (
                 <View
@@ -505,7 +509,7 @@ export default function BatteryScreen() {
                   style={[styles.historyCard, { backgroundColor: colors.card, borderColor: colors.border }]}
                 >
                   <View style={styles.historyTop}>
-                    <View style={styles.historyIconBox}>
+                    <View style={[styles.historyIconCircle, { backgroundColor: colors.surface }]}>
                       <Ionicons name="repeat" size={16} color={colors.primary} />
                     </View>
                     <View style={{ flex: 1, marginLeft: spacing.sm }}>
@@ -550,14 +554,14 @@ export default function BatteryScreen() {
         {/* ── Segment 4: Safety Alerts Feed ──────────────────────────────────── */}
         {activeSegment === 'ALERTS' && (
           <View>
-            <View style={styles.sectionTitleRow}>
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>
                 HARDWARE SAFETY & CUTOFF MONITORING
               </Text>
             </View>
 
             {alertsLoading && combinedAlerts.length === 0 ? (
-              <SkeletonLoader height={60} borderRadiusValue={borderRadius.md} />
+              <SkeletonLoader height={60} borderRadiusValue={borderRadius.lg} />
             ) : combinedAlerts.length > 0 ? (
               combinedAlerts.map((alert) => (
                 <View
@@ -610,18 +614,18 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  header: {
+  topHeader: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    marginBottom: spacing.md,
+    paddingTop: spacing.xs,
+    marginBottom: spacing.sm,
   },
-  headerTitle: {
-    fontSize: 26,
+  screenTitle: {
+    fontSize: 22,
     fontWeight: '800',
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
   },
-  headerSubtitle: {
-    fontSize: 13,
+  screenSubtitle: {
+    fontSize: 12,
     marginTop: 2,
   },
   scrollContent: {
@@ -629,12 +633,14 @@ const styles = StyleSheet.create({
     paddingTop: 0,
     paddingBottom: spacing.xxxl + 20,
   },
-  streamStatusBanner: {
+
+  // Stream Status Banner
+  streamStatusCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: spacing.sm + 2,
-    borderRadius: borderRadius.md,
+    padding: spacing.sm + 4,
+    borderRadius: borderRadius.lg,
     borderWidth: 1,
     marginBottom: spacing.md,
   },
@@ -643,78 +649,88 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  streamDot: {
+  pulsingDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
   },
-  streamTitle: {
+  streamHeading: {
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
-  streamSubtitle: {
+  streamTimestamp: {
     fontSize: 11,
     marginTop: 1,
   },
-  bannerRight: {
-    paddingRight: 4,
+  streamIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  segmentContainer: {
+
+  // Segment Capsule Bar
+  segmentCapsuleBar: {
     flexDirection: 'row',
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.round,
     padding: 3,
     borderWidth: 1,
     marginBottom: spacing.lg,
   },
-  segmentBtn: {
+  segmentPill: {
     flex: 1,
     paddingVertical: spacing.sm,
     alignItems: 'center',
-    borderRadius: borderRadius.sm,
+    borderRadius: borderRadius.round,
   },
-  segmentBtnActive: {
+  segmentPillActive: {
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
+    shadowOpacity: 0.12,
     shadowRadius: 2,
     elevation: 2,
   },
-  segmentText: {
+  segmentPillText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
   },
-  sectionTitleRow: {
+
+  // Section Header Row
+  sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: spacing.sm,
   },
-  sectionTitle: {
+  sectionHeading: {
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontWeight: '800',
+    letterSpacing: 0.9,
   },
-  liveTag: {
+  liveStreamBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  liveDot: {
+  streamDotMini: {
     width: 6,
     height: 6,
     borderRadius: 3,
   },
-  liveTagText: {
+  streamTagText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '800',
     letterSpacing: 0.5,
   },
+
+  // Telemetry Card
   telemetryCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.lg,
     padding: spacing.md,
     borderWidth: 1,
     marginBottom: spacing.sm,
@@ -723,17 +739,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  telemIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  telemIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.sm + 2,
   },
   telemTime: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   telemMode: {
     fontSize: 11,
@@ -748,16 +764,18 @@ const styles = StyleSheet.create({
   },
   telemVal: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   telemSub: {
     fontSize: 9,
-    fontWeight: '600',
+    fontWeight: '700',
     marginTop: 1,
   },
+
+  // Passport Card
   passportCard: {
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    padding: spacing.md + 2,
     borderWidth: 1,
   },
   passportRow: {
@@ -771,7 +789,7 @@ const styles = StyleSheet.create({
   },
   passportValue: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   passportValueMono: {
     fontSize: 11,
@@ -780,8 +798,10 @@ const styles = StyleSheet.create({
   passportDivider: {
     height: 1,
   },
+
+  // History Card
   historyCard: {
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.lg,
     padding: spacing.md,
     borderWidth: 1,
     marginBottom: spacing.sm,
@@ -790,16 +810,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  historyIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  historyIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
   historyTitle: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   historyDate: {
     fontSize: 11,
@@ -816,16 +836,18 @@ const styles = StyleSheet.create({
   },
   historyStatLabel: {
     fontSize: 9,
-    fontWeight: '700',
+    fontWeight: '800',
     letterSpacing: 0.5,
   },
   historyStatValue: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
     marginTop: 1,
   },
+
+  // Alert Card
   alertCard: {
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.lg,
     padding: spacing.md,
     borderWidth: 1,
     marginBottom: spacing.sm,
@@ -841,13 +863,15 @@ const styles = StyleSheet.create({
   },
   alertMessage: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     lineHeight: 18,
   },
   alertValues: {
     fontSize: 11,
     marginTop: 4,
   },
+
+  // Normal Safety State
   normalSafetyCard: {
     borderRadius: borderRadius.lg,
     padding: spacing.xl,
@@ -865,7 +889,7 @@ const styles = StyleSheet.create({
   },
   safetyNormalTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
     marginBottom: 4,
   },
   safetyNormalSub: {

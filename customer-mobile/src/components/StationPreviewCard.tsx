@@ -73,8 +73,8 @@ export const StationPreviewCard: React.FC<StationPreviewCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: borderRadius.md,
-    padding: spacing.md,
+    borderRadius: borderRadius.lg,
+    padding: spacing.md + 2,
     borderWidth: 1,
     marginBottom: spacing.sm + 2,
   },
@@ -90,7 +90,7 @@ const styles = StyleSheet.create({
   },
   stationName: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
     marginBottom: 2,
   },
   address: {
@@ -104,9 +104,9 @@ const styles = StyleSheet.create({
   statPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.sm + 2,
     paddingVertical: 4,
-    borderRadius: borderRadius.sm,
+    borderRadius: borderRadius.round,
     borderWidth: 1,
     gap: 4,
   },
