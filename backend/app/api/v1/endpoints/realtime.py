@@ -18,11 +18,75 @@ from pydantic import BaseModel, Field
 
 from app.core.security import decode_token
 from app.core.websocket import manager
+from app.core.database import SessionLocal
 from app.api.v1.deps import get_current_user
 from app.models.user import User, UserRole
+from app.models.battery import Battery
+from app.models.station import StationSlot, SlotStatus
+from app.models.reservation import SwapHistory
 
 router = APIRouter()
 log = logging.getLogger("baas.realtime")
+
+
+def _is_channel_authorized(channel: str, user_id: int, role: str) -> bool:
+    """
+    Validate whether a connected client has authorization to subscribe to a topic.
+    - OPERATOR and ADMIN can subscribe to any topic.
+    - CUSTOMER can subscribe to:
+        - 'all', 'safety.alerts'
+        - 'station:{id}' (public station availability)
+        - 'user:{user_id}' (strictly their own private user channel)
+        - 'battery:{id_or_uid}' (only if battery is in station rack inventory or associated with user's vehicle/swap)
+    """
+    if role in ("OPERATOR", "ADMIN"):
+        return True
+
+    ch = channel.strip()
+    if ch in ("all", "safety.alerts") or ch.startswith("station:"):
+        return True
+
+    if ch.startswith("user:"):
+        return ch == f"user:{user_id}"
+
+    if ch.startswith("battery:"):
+        identifier = ch.split(":", 1)[1].strip()
+        db = SessionLocal()
+        try:
+            if identifier.isdigit():
+                battery = db.get(Battery, int(identifier))
+            else:
+                battery = db.query(Battery).filter(Battery.battery_uid == identifier).first()
+
+            if not battery:
+                return False
+
+            # Check if battery was swapped to this user
+            swapped = (
+                db.query(SwapHistory.id)
+                .filter(
+                    SwapHistory.customer_id == user_id,
+                    (SwapHistory.battery_given_id == battery.id) | (SwapHistory.battery_returned_id == battery.id),
+                )
+                .first()
+            )
+            if swapped:
+                return True
+
+            # Check if battery is currently located in a station slot (AVAILABLE, CHARGING, RESERVED)
+            slot = (
+                db.query(StationSlot.id)
+                .filter(
+                    StationSlot.battery_id == battery.id,
+                    StationSlot.status.in_([SlotStatus.AVAILABLE, SlotStatus.CHARGING, SlotStatus.RESERVED]),
+                )
+                .first()
+            )
+            return slot is not None
+        finally:
+            db.close()
+
+    return False
 
 
 class BroadcastRequest(BaseModel):
@@ -94,14 +158,11 @@ async def websocket_endpoint(
             elif action == "subscribe":
                 channels = msg.get("channels", [])
                 if isinstance(channels, list):
-                    # Customer authorization check: customers cannot subscribe to other private user channels
-                    allowed_channels = []
-                    for ch in channels:
-                        ch_str = str(ch).strip()
-                        if ch_str.startswith("user:") and role == "CUSTOMER":
-                            if ch_str != f"user:{user_id}":
-                                continue  # Reject subscription to other users' private channels
-                        allowed_channels.append(ch_str)
+                    # Enforce granular channel authorization for customers
+                    allowed_channels = [
+                        str(ch).strip() for ch in channels
+                        if _is_channel_authorized(str(ch), user_id=user_id, role=role)
+                    ]
                     await manager.subscribe(websocket, allowed_channels)
                 else:
                     await websocket.send_text(json.dumps({"type": "error", "message": "'channels' must be a list"}))
@@ -141,8 +202,14 @@ async def broadcast_event(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Manually publish an event over WebSockets (available to operators, admins, or for simulated events).
+    Publish an event over WebSockets (strictly reserved for operators and administrators).
     """
+    if current_user.role not in (UserRole.OPERATOR, UserRole.ADMIN):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Only operators and administrators are permitted to broadcast events directly.",
+        )
+
     delivered = await manager.broadcast(
         event_type=body.event_type,
         channel=body.channel,

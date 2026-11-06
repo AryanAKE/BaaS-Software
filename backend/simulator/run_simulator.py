@@ -25,6 +25,48 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 _running = True
+PID_FILE = os.path.join(os.path.dirname(__file__), ".simulator.pid")
+
+
+def _is_process_running(pid: int) -> bool:
+    """Check if a process with given PID is actively running."""
+    try:
+        os.kill(pid, 0)
+        return True
+    except (OSError, ProcessLookupError):
+        return False
+
+
+def _acquire_pid() -> bool:
+    """Acquire single-instance PID lock to prevent duplicate simulator loops."""
+    if os.path.exists(PID_FILE):
+        try:
+            with open(PID_FILE, "r") as f:
+                content = f.read().strip()
+                if content.isdigit():
+                    old_pid = int(content)
+                    if _is_process_running(old_pid):
+                        log.warning(f"Another simulator process is already running (PID: {old_pid}). Exiting to prevent duplicate loops.")
+                        return False
+        except Exception:
+            pass
+
+    try:
+        with open(PID_FILE, "w") as f:
+            f.write(str(os.getpid()))
+        return True
+    except Exception as e:
+        log.warning(f"Could not write PID lock file: {e}")
+        return True
+
+
+def _release_pid():
+    """Release single-instance PID lock."""
+    try:
+        if os.path.exists(PID_FILE):
+            os.remove(PID_FILE)
+    except Exception:
+        pass
 
 
 def _signal_handler(sig, frame):
@@ -38,33 +80,44 @@ signal.signal(signal.SIGTERM, _signal_handler)
 
 
 def main():
+    if not _acquire_pid():
+        return
+
     tick_interval = settings.SIMULATOR_TICK_SECONDS
-    log.info(f"BaaS Battery Simulator started. Tick interval: {tick_interval}s")
+    log.info(f"BaaS Battery Simulator started (PID: {os.getpid()}). Tick interval: {tick_interval}s")
 
     if not settings.SIMULATOR_ENABLED:
         log.warning("SIMULATOR_ENABLED=false — exiting immediately.")
+        _release_pid()
         return
 
     iteration = 0
-    while _running:
-        iteration += 1
-        try:
-            db = SessionLocal()
+    try:
+        while _running:
+            iteration += 1
             try:
-                updates = tick_all_batteries(db, iteration)
-                log.info(f"Tick #{iteration}: updated {updates} battery telemetry records")
-            finally:
-                db.close()
-        except Exception as e:
-            log.error(f"Tick #{iteration} error: {e}", exc_info=True)
+                db = SessionLocal()
+                try:
+                    updates = tick_all_batteries(db, iteration)
+                    log.info(f"Tick #{iteration}: updated {updates} battery telemetry records")
+                except Exception as db_err:
+                    db.rollback()
+                    log.error(f"Tick #{iteration} database execution error: {db_err}")
+                    time.sleep(2.0)  # Gentle backoff on DB error
+                finally:
+                    db.close()
+            except Exception as conn_err:
+                log.error(f"Tick #{iteration} database connection failed: {conn_err}")
+                time.sleep(3.0)  # Wait before retrying database connection
 
-        # Sleep in small increments so we can respond to shutdown signal
-        for _ in range(tick_interval * 10):
-            if not _running:
-                break
-            time.sleep(0.1)
-
-    log.info("Simulator stopped cleanly.")
+            # Sleep in small increments so we can respond quickly to shutdown signals
+            for _ in range(tick_interval * 10):
+                if not _running:
+                    break
+                time.sleep(0.1)
+    finally:
+        _release_pid()
+        log.info("Simulator stopped cleanly and released PID lock.")
 
 
 if __name__ == "__main__":

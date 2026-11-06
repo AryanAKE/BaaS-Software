@@ -128,7 +128,7 @@ def clear_fault(battery_identifier: str):
             print(f"[!] Error: Battery '{battery_identifier}' not found.")
             return False
 
-        # Resolve active alerts
+        # 1. Resolve active safety alerts for this battery
         alerts = db.query(SafetyAlert).filter(
             SafetyAlert.battery_id == battery.id,
             SafetyAlert.is_resolved == False,
@@ -136,17 +136,39 @@ def clear_fault(battery_identifier: str):
         for a in alerts:
             a.is_resolved = True
 
-        battery.status = BatteryStatus.AVAILABLE
-        battery.soc = max(95.0, battery.soc)
-        if battery.current_slot:
-            battery.current_slot.status = SlotStatus.AVAILABLE
+        # 2. Enforce safety & maintenance conditions before determining target status
+        from simulator.virtual_bms import SOH_WARNING
+        if battery.soh < SOH_WARNING:
+            battery.status = BatteryStatus.RETIRED
+            if battery.current_slot:
+                battery.current_slot.status = SlotStatus.FAULT
+            db.commit()
+            print(f"[!] Warning: Battery {battery.battery_uid} has degraded health (SOH {battery.soh}% < {SOH_WARNING}%). Marked RETIRED; slot quarantined.")
+            return True
 
+        # In-vehicle check
+        if not battery.current_slot:
+            battery.status = BatteryStatus.IN_USE
+            db.commit()
+            print(f"[+] Battery {battery.battery_uid} cleared and active in vehicle (SOC: {battery.soc}%).")
+            return True
+
+        # In station slot: only mark AVAILABLE if SOC >= 95.0%; otherwise place in CHARGING
+        if battery.soc >= 95.0:
+            target_status = BatteryStatus.AVAILABLE
+            slot_status = SlotStatus.AVAILABLE
+        else:
+            target_status = BatteryStatus.CHARGING
+            slot_status = SlotStatus.CHARGING
+
+        battery.status = target_status
+        battery.current_slot.status = slot_status
         db.commit()
 
         # Emit recovery events
         emit_event(
             event_type="battery.status.changed",
-            data={"battery_id": battery.id, "battery_uid": battery.battery_uid, "status": "AVAILABLE"},
+            data={"battery_id": battery.id, "battery_uid": battery.battery_uid, "status": target_status.value, "soc": battery.soc},
             channel=f"battery:{battery.battery_uid}",
         )
         if battery.current_slot:
@@ -155,16 +177,15 @@ def clear_fault(battery_identifier: str):
                 data={
                     "station_id": battery.current_slot.station_id,
                     "slot_number": battery.current_slot.slot_number,
-                    "slot_status": "AVAILABLE",
+                    "slot_status": slot_status.value,
                 },
                 channel=f"station:{battery.current_slot.station_id}",
             )
 
-        print(f"[+] FAULT CLEARED SUCCESSFULLY")
-        print(f"    Battery:     {battery.battery_uid} restored to AVAILABLE")
+        print(f"[+] FAULT CLEARED WITH SAFETY VALIDATION")
+        print(f"    Battery:     {battery.battery_uid} -> {target_status.value} (SOC: {battery.soc}%, SOH: {battery.soh}%)")
+        print(f"    Rack Slot:   Slot #{battery.current_slot.slot_number} -> {slot_status.value}")
         print(f"    Resolved:    {len(alerts)} active safety alert(s)")
-        if battery.current_slot:
-            print(f"    Rack Slot:   Slot #{battery.current_slot.slot_number} restored to AVAILABLE")
         return True
     finally:
         db.close()

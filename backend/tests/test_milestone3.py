@@ -21,8 +21,9 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core.database import SessionLocal
-from app.core.security import create_access_token
+from app.core.security import create_access_token, hash_password
 from app.core.websocket import manager
+from app.models.user import User, UserRole
 from app.models.battery import Battery, BatteryTelemetry, BatteryStatus
 from app.models.station import Station, StationSlot, SlotStatus, StationStatus
 from app.models.safety import SafetyAlert, AlertType, AlertSeverity
@@ -40,6 +41,30 @@ def _get_auth_headers(email: str = "demo@baas.com", password: str = "Demo@1234")
     headers = {"Authorization": f"Bearer {token}"}
     me = client.get("/api/v1/customers/me", headers=headers).json()
     return headers, token, me["id"]
+
+
+def _get_operator_headers() -> tuple[dict, str]:
+    """Generate JWT auth headers with OPERATOR role, ensuring operator user exists in DB."""
+    db = SessionLocal()
+    try:
+        op = db.query(User).filter(User.role == UserRole.OPERATOR).first()
+        if not op:
+            op = User(
+                full_name="Station Operator",
+                email="operator.test@baas.com",
+                phone="+919999999999",
+                hashed_password=hash_password("Operator@1234"),
+                role=UserRole.OPERATOR,
+                is_active=True,
+                is_verified=True,
+            )
+            db.add(op)
+            db.commit()
+            db.refresh(op)
+        token = create_access_token(subject=op.id, extra={"role": "OPERATOR"})
+        return {"Authorization": f"Bearer {token}"}, token
+    finally:
+        db.close()
 
 
 # ── 1. WebSocket Authentication & Lifecycle ───────────────────────────────────
@@ -107,15 +132,16 @@ def test_websocket_subscribe_and_unsubscribe():
 
 
 def test_websocket_customer_channel_isolation():
-    """Customers cannot subscribe to other customers' private user channels."""
+    """Customers cannot subscribe to other customers' private user or private battery channels."""
     _, token, user_id = _get_auth_headers()
     with client.websocket_connect(f"/api/v1/realtime/ws?token={token}") as ws:
         _ = ws.receive_json()  # Consume welcome
 
-        # Attempt to snoop on user:999
-        ws.send_json({"action": "subscribe", "channels": ["user:999", "station:2"]})
+        # Attempt to snoop on user:999 and a non-station / non-owned battery channel
+        ws.send_json({"action": "subscribe", "channels": ["user:999", "battery:BAT-NONEXISTENT", "station:2"]})
         ack = ws.receive_json()
         assert "user:999" not in ack["channels"]
+        assert "battery:BAT-NONEXISTENT" not in ack["channels"]
         assert "station:2" in ack["channels"]
 
 
@@ -129,17 +155,23 @@ def test_websocket_event_delivery():
         ws.send_json({"action": "subscribe", "channels": ["station:99"]})
         _ = ws.receive_json()  # Consume ack
 
-        # Publish event via REST broadcast endpoint
-        headers, _, _ = _get_auth_headers()
+        # Customer attempting to publish via REST broadcast endpoint is rejected with 403 Forbidden
+        customer_headers, _, _ = _get_auth_headers()
         event_payload = {
             "event_type": "station.availability.changed",
             "channel": "station:99",
             "data": {"available_capacity": 4, "total_slots": 6},
         }
-        b_resp = client.post("/api/v1/realtime/broadcast", headers=headers, json=event_payload)
+        forbidden_resp = client.post("/api/v1/realtime/broadcast", headers=customer_headers, json=event_payload)
+        assert forbidden_resp.status_code == 403
+        assert "forbidden" in forbidden_resp.json()["detail"].lower()
+
+        # Operator publishing via REST broadcast endpoint succeeds with 200 OK
+        op_headers, _ = _get_operator_headers()
+        b_resp = client.post("/api/v1/realtime/broadcast", headers=op_headers, json=event_payload)
         assert b_resp.status_code == 200
 
-        # Receive delivered message
+        # Receive delivered message on subscriber WebSocket
         received = ws.receive_json()
         assert received["type"] == "station.availability.changed"
         assert received["channel"] == "station:99"
@@ -281,13 +313,12 @@ def test_safety_layer_over_temperature_cutoff():
 # ── 6. Repeatable Fault Injection Scenario Script ─────────────────────────────
 
 def test_fault_injection_cli_utility():
-    """Verify inject_fault and clear_fault CLI functions for MCA presentation demo."""
+    """Verify inject_fault and clear_fault CLI functions with safety & maintenance validation."""
     db = SessionLocal()
     try:
         # Pick BAT-0002 for injection
         bat = db.query(Battery).filter(Battery.battery_uid == "BAT-0002").first()
         assert bat is not None
-        original_status = bat.status
 
         # 1. Inject OVER_TEMPERATURE fault
         success = inject_fault("BAT-0002", "OVER_TEMPERATURE", 67.5)
@@ -298,14 +329,50 @@ def test_fault_injection_cli_utility():
         if bat.current_slot:
             assert bat.current_slot.status == SlotStatus.FAULT
 
-        # 2. Clear fault and recover
+        # 2. Test clearing fault when battery has low SOC (40%) -> Must enter CHARGING, NOT AVAILABLE!
+        bat.soc = 40.0
+        db.commit()
+
         clear_success = clear_fault("BAT-0002")
         assert clear_success is True
+
+        db.refresh(bat)
+        assert bat.status == BatteryStatus.CHARGING
+        if bat.current_slot:
+            assert bat.current_slot.status == SlotStatus.CHARGING
+
+        # 3. Test clearing fault when battery has high SOC (96%) -> Enters AVAILABLE
+        bat.soc = 96.0
+        db.commit()
+
+        clear_high_soc = clear_fault("BAT-0002")
+        assert clear_high_soc is True
 
         db.refresh(bat)
         assert bat.status == BatteryStatus.AVAILABLE
         if bat.current_slot:
             assert bat.current_slot.status == SlotStatus.AVAILABLE
+
+        # 4. Test clearing fault on degraded health battery (SOH < 70%) -> Must be RETIRED, NOT AVAILABLE!
+        bat.soh = 65.0
+        bat.status = BatteryStatus.FAULTY
+        if bat.current_slot:
+            bat.current_slot.status = SlotStatus.FAULT
+        db.commit()
+
+        clear_degraded = clear_fault("BAT-0002")
+        assert clear_degraded is True
+
+        db.refresh(bat)
+        assert bat.status == BatteryStatus.RETIRED
+
+        # Restore BAT-0002 clean state
+        bat.soh = 94.0
+        bat.soc = 96.0
+        bat.status = BatteryStatus.AVAILABLE
+        if bat.current_slot:
+            bat.current_slot.status = SlotStatus.AVAILABLE
+        db.commit()
     finally:
         db.close()
 
