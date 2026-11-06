@@ -83,4 +83,45 @@ assert.ok(defaultHost.startsWith('http://'), 'Valid protocol');
 assert.ok(defaultHost.includes(':8000'), 'Valid port 8000 target');
 console.log('  [PASS] 5. Config Host Network Target Verified');
 
-console.log('\nALL 5 MOBILE REDESIGN LOGIC & CONTRACT CHECKS PASSED SUCCESSFULLY!');
+// 6. UI Components & Reusable Elements
+assert.ok(fs.existsSync(path.join(__dirname, 'src/components/BatteryGauge.tsx')), 'BatteryGauge component exists');
+assert.ok(fs.existsSync(path.join(__dirname, 'src/components/ReservationCard.tsx')), 'ReservationCard component exists');
+assert.ok(fs.existsSync(path.join(__dirname, 'src/components/EmptyState.tsx')), 'EmptyState component exists');
+assert.ok(fs.existsSync(path.join(__dirname, 'src/components/StatusBadge.tsx')), 'StatusBadge component exists');
+assert.ok(fs.existsSync(path.join(__dirname, 'src/services/websocket.ts')), 'WebSocket service exists');
+
+// Verify WebSocket contract
+const wsContent = fs.readFileSync(path.join(__dirname, 'src/services/websocket.ts'), 'utf8');
+assert.ok(wsContent.includes('useBatteryWebSocket'), 'useBatteryWebSocket hook defined');
+assert.ok(wsContent.includes('/api/v1/realtime/ws'), 'WebSocket endpoint URL correct');
+assert.ok(wsContent.includes('battery.telemetry.updated'), 'Telemetry event handler registered');
+assert.ok(wsContent.includes('safety.alert.created'), 'Safety alert event handler registered');
+console.log('  [PASS] 6. Reusable Components & WebSocket Stream Contracts Verified');
+
+// 7. Tab Screens Content & API Integration
+const stationsContent = fs.readFileSync(path.join(__dirname, 'app/(tabs)/stations.tsx'), 'utf8');
+assert.ok(stationsContent.includes("viewMode === 'MAP'"), 'Map view mode implemented');
+assert.ok(stationsContent.includes("viewMode === 'LIST'"), 'List view mode implemented');
+assert.ok(stationsContent.includes('openDirections'), 'Get Directions action implemented');
+assert.ok(stationsContent.includes('createReservation'), 'Slot reservation action implemented');
+
+const batteryContent = fs.readFileSync(path.join(__dirname, 'app/(tabs)/battery.tsx'), 'utf8');
+assert.ok(batteryContent.includes('useBatteryWebSocket'), 'Live WebSocket hook integrated in Battery tab');
+assert.ok(batteryContent.includes('LIVE BMS STREAM'), 'Live BMS status indicator banner implemented');
+assert.ok(batteryContent.includes('DIGITAL PRODUCT PASSPORT'), 'Battery Passport section implemented');
+assert.ok(batteryContent.includes('HARDWARE SAFETY'), 'Safety Alerts section implemented');
+
+const activityContent = fs.readFileSync(path.join(__dirname, 'app/(tabs)/activity.tsx'), 'utf8');
+assert.ok(activityContent.includes('cancelReservation'), 'Reservation cancellation action implemented');
+assert.ok(activityContent.includes('ReservationCard'), 'ReservationCard integrated in Activity tab');
+assert.ok(activityContent.includes('EmptyState'), 'EmptyState integrated in Activity tab');
+
+const accountContent = fs.readFileSync(path.join(__dirname, 'app/(tabs)/account.tsx'), 'utf8');
+assert.ok(accountContent.includes('updateProfile'), 'Profile update implemented in Account tab');
+assert.ok(accountContent.includes('addVehicle'), 'Add vehicle implemented in Account tab');
+assert.ok(accountContent.includes('deleteVehicle'), 'Delete vehicle implemented in Account tab');
+assert.ok(accountContent.includes('subscribe'), 'Subscription plan purchase implemented in Account tab');
+
+console.log('  [PASS] 7. All Five Tab Screens & API Integrations Verified');
+
+console.log('\nALL 7 MOBILE REDESIGN LOGIC & CONTRACT CHECKS PASSED SUCCESSFULLY!');

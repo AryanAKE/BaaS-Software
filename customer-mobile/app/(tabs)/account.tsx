@@ -1,11 +1,11 @@
 /**
  * BaaS Customer Mobile — Account & Settings Tab
  * Features:
- * - Customer Profile & Phone
- * - Theme Selector (Dark AMOLED / Light / System)
- * - Registered EV Vehicles (Ather 450X, etc.)
- * - Subscription Management & Available Plans catalog
- * - API Host LAN Configurator
+ * - Customer Profile & Editable Information (PATCH /api/v1/customers/me)
+ * - Vehicle Management: View, Add Vehicle modal, Delete Vehicle (POST/DELETE /api/v1/customers/me/vehicles)
+ * - Subscription Management: Current plan, Pay-per-swap fallback, Plans Catalog with Subscribe action
+ * - Appearance Selector: AMOLED Pure Black / Light / System
+ * - Backend API Host Configurator (for laptop LAN IP on physical iPhone Expo Go)
  * - Secure Sign Out
  * Modern Organic EV design (AMOLED Pure Black & Clean Light Mode).
  */
@@ -18,10 +18,11 @@ import {
   TouchableOpacity,
   Modal,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useTheme, ThemeMode } from '../../src/context/ThemeContext';
 import { useAuth } from '../../src/context/AuthContext';
@@ -30,17 +31,43 @@ import { Button } from '../../src/components/Button';
 import { Input } from '../../src/components/Input';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { SkeletonLoader } from '../../src/components/SkeletonLoader';
+import { EmptyState } from '../../src/components/EmptyState';
 import { spacing, borderRadius } from '../../src/constants/theme';
 import { getApiBaseUrl, setApiBaseUrl, resetApiBaseUrl } from '../../src/constants/config';
+import { Plan } from '../../src/types/api';
 
 export default function AccountScreen() {
-  const { colors, themeMode, setThemeMode, isDark } = useTheme();
-  const { user, logout } = useAuth();
+  const { colors, themeMode, setThemeMode } = useTheme();
+  const { user, refreshProfile, logout } = useAuth();
+  const queryClient = useQueryClient();
 
+  // Modals state
+  const [showEditProfileModal, setShowEditProfileModal] = useState(false);
+  const [showAddVehicleModal, setShowAddVehicleModal] = useState(false);
+  const [showPlansModal, setShowPlansModal] = useState(false);
+  const [showConfigModal, setShowConfigModal] = useState(false);
+
+  // Edit Profile form
+  const [editFullName, setEditFullName] = useState(user?.full_name || '');
+  const [editPhone, setEditPhone] = useState(user?.phone || '');
+  const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
+
+  // Add Vehicle form
+  const [vMake, setVMake] = useState('Ather');
+  const [vModel, setVModel] = useState('450X');
+  const [vYear, setVYear] = useState('2024');
+  const [vPlate, setVPlate] = useState('KA01EV1234');
+  const [vBatteryType, setVBatteryType] = useState('51.2V-30Ah');
+  const [vCapacityKwh, setVCapacityKwh] = useState('3.7');
+  const [isAddingVehicle, setIsAddingVehicle] = useState(false);
+  const [deletingVehicleId, setDeletingVehicleId] = useState<number | null>(null);
+
+  // Subscribing plan state
+  const [subscribingPlanId, setSubscribingPlanId] = useState<number | null>(null);
+
+  // Host config form
   const [currentApiUrl, setCurrentApiUrl] = useState('');
   const [editApiUrl, setEditApiUrl] = useState('');
-  const [showConfigModal, setShowConfigModal] = useState(false);
-  const [showPlansModal, setShowPlansModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   useEffect(() => {
@@ -50,24 +77,33 @@ export default function AccountScreen() {
     });
   }, []);
 
+  useEffect(() => {
+    if (user) {
+      setEditFullName(user.full_name || '');
+      setEditPhone(user.phone || '');
+    }
+  }, [user]);
+
   // 1. Fetch Customer EV Vehicles
   const {
     data: vehicles = [],
     isLoading: vehiclesLoading,
+    refetch: refetchVehicles,
   } = useQuery({
     queryKey: ['myVehicles'],
     queryFn: () => customerApi.listVehicles(),
-    staleTime: 30000,
+    staleTime: 20000,
   });
 
   // 2. Fetch Active Subscription
   const {
     data: activeSub,
     isLoading: subLoading,
+    refetch: refetchSub,
   } = useQuery({
     queryKey: ['mySubAccount'],
     queryFn: () => subscriptionApi.getMySubscription(),
-    staleTime: 30000,
+    staleTime: 20000,
   });
 
   // 3. Fetch Plans Catalog
@@ -79,6 +115,124 @@ export default function AccountScreen() {
     queryFn: () => subscriptionApi.listPlans(),
     staleTime: 60000,
   });
+
+  // Handle Edit Profile Save
+  const handleSaveProfile = async () => {
+    if (!editFullName.trim()) {
+      Alert.alert('Validation Error', 'Full name cannot be empty.');
+      return;
+    }
+
+    try {
+      setIsUpdatingProfile(true);
+      await customerApi.updateProfile({
+        full_name: editFullName.trim(),
+        phone: editPhone.trim() || undefined,
+      });
+      await refreshProfile();
+      setShowEditProfileModal(false);
+      Alert.alert('Profile Updated', 'Your personal details were saved successfully.');
+    } catch (err: any) {
+      const msg = err.response?.data?.detail || err.message || 'Could not update profile.';
+      Alert.alert('Update Failed', msg);
+    } finally {
+      setIsUpdatingProfile(false);
+    }
+  };
+
+  // Handle Add Vehicle Save
+  const handleAddVehicle = async () => {
+    if (!vMake.trim() || !vModel.trim() || !vPlate.trim()) {
+      Alert.alert('Validation Error', 'Make, model, and license plate are required.');
+      return;
+    }
+
+    try {
+      setIsAddingVehicle(true);
+      await customerApi.addVehicle({
+        make: vMake.trim(),
+        model: vModel.trim(),
+        year: parseInt(vYear, 10) || new Date().getFullYear(),
+        license_plate: vPlate.trim().toUpperCase(),
+        battery_type: vBatteryType.trim(),
+        battery_capacity_kwh: parseFloat(vCapacityKwh) || 3.5,
+        is_primary: vehicles.length === 0,
+      });
+
+      await queryClient.invalidateQueries({ queryKey: ['myVehicles'] });
+      setShowAddVehicleModal(false);
+      setVPlate('');
+      Alert.alert('Vehicle Registered', `${vMake} ${vModel} was successfully added to your account.`);
+    } catch (err: any) {
+      const msg = err.response?.data?.detail || err.message || 'Could not register vehicle.';
+      Alert.alert('Registration Failed', msg);
+    } finally {
+      setIsAddingVehicle(false);
+    }
+  };
+
+  // Handle Delete Vehicle
+  const handleDeleteVehicle = (vehicleId: number, name: string) => {
+    Alert.alert(
+      'Remove Vehicle',
+      `Are you sure you want to remove ${name} from your registered vehicles?`,
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setDeletingVehicleId(vehicleId);
+              await customerApi.deleteVehicle(vehicleId);
+              await queryClient.invalidateQueries({ queryKey: ['myVehicles'] });
+              Alert.alert('Vehicle Removed', 'The vehicle has been removed from your account.');
+            } catch (err: any) {
+              const msg = err.response?.data?.detail || err.message || 'Could not delete vehicle.';
+              Alert.alert('Error', msg);
+            } finally {
+              setDeletingVehicleId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  // Handle Plan Subscription
+  const handleSubscribePlan = async (plan: Plan) => {
+    Alert.alert(
+      'Confirm Subscription',
+      `Subscribe to ${plan.name} for ₹${plan.price_inr.toFixed(0)} / ${plan.billing_cycle.toLowerCase()}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Subscribe Now',
+          onPress: async () => {
+            try {
+              setSubscribingPlanId(plan.id);
+              await subscriptionApi.subscribe({ plan_id: plan.id });
+              await Promise.allSettled([
+                queryClient.invalidateQueries({ queryKey: ['mySubAccount'] }),
+                queryClient.invalidateQueries({ queryKey: ['mySubscription'] }),
+                queryClient.invalidateQueries({ queryKey: ['myTransactionsActivity'] }),
+              ]);
+              setShowPlansModal(false);
+              Alert.alert(
+                'Subscribed Successfully!',
+                `You are now active on the ${plan.name} plan with ${plan.swaps_included === 0 ? 'unlimited' : plan.swaps_included} swaps!`
+              );
+            } catch (err: any) {
+              const msg = err.response?.data?.detail || err.message || 'Subscription failed.';
+              Alert.alert('Subscription Error', msg);
+            } finally {
+              setSubscribingPlanId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   const handleSaveApiUrl = async () => {
     if (editApiUrl.trim()) {
@@ -98,12 +252,21 @@ export default function AccountScreen() {
   };
 
   const handleLogout = async () => {
-    setIsLoggingOut(true);
-    try {
-      await logout();
-    } finally {
-      setIsLoggingOut(false);
-    }
+    Alert.alert('Sign Out', 'Are you sure you want to log out of your BaaS account?', [
+      { text: 'Stay', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: async () => {
+          setIsLoggingOut(true);
+          try {
+            await logout();
+          } finally {
+            setIsLoggingOut(false);
+          }
+        },
+      },
+    ]);
   };
 
   const getInitials = (name?: string) => {
@@ -132,22 +295,41 @@ export default function AccountScreen() {
       <View style={styles.header}>
         <Text style={[styles.headerTitle, { color: colors.text }]}>Account & Settings</Text>
         <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>
-          Manage vehicles, subscriptions, appearance and connectivity
+          Manage profile, registered vehicles, subscriptions and preferences
         </Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Profile Card */}
         <View style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={[styles.avatar, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
-            <Text style={[styles.avatarText, { color: colors.primary }]}>
-              {getInitials(user?.full_name)}
-            </Text>
+          <View style={styles.profileTopRow}>
+            <View style={[styles.avatar, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
+              <Text style={[styles.avatarText, { color: colors.primary }]}>
+                {getInitials(user?.full_name)}
+              </Text>
+            </View>
+
+            <View style={styles.profileTextCol}>
+              <Text style={[styles.profileName, { color: colors.text }]}>{user?.full_name || 'Customer'}</Text>
+              <Text style={[styles.profileEmail, { color: colors.textSecondary }]}>{user?.email}</Text>
+              <Text style={[styles.profilePhone, { color: colors.textMuted }]}>
+                {user?.phone ? `📱 ${user.phone}` : 'No phone linked'}
+              </Text>
+            </View>
           </View>
-          <Text style={[styles.profileName, { color: colors.text }]}>{user?.full_name || 'Customer'}</Text>
-          <Text style={[styles.profileEmail, { color: colors.textSecondary }]}>{user?.email}</Text>
-          <View style={{ marginTop: spacing.sm }}>
+
+          <View style={[styles.profileDivider, { backgroundColor: colors.borderSubtle }]} />
+
+          <View style={styles.profileBottomRow}>
             <StatusBadge status="ACTIVE" label="VERIFIED EV OWNER" size="sm" />
+            <TouchableOpacity
+              style={[styles.editProfileBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              onPress={() => setShowEditProfileModal(true)}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="create-outline" size={14} color={colors.primary} />
+              <Text style={[styles.editProfileText, { color: colors.primary }]}>Edit Profile</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -165,7 +347,7 @@ export default function AccountScreen() {
               modeTitle = 'Pure Light';
               modeIcon = 'sunny';
             } else if (mode === 'system') {
-              modeTitle = 'Device System';
+              modeTitle = 'System Default';
               modeIcon = 'phone-portrait';
             }
 
@@ -208,6 +390,9 @@ export default function AccountScreen() {
           <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
             REGISTERED EV VEHICLES ({vehicles.length})
           </Text>
+          <TouchableOpacity onPress={() => setShowAddVehicleModal(true)} activeOpacity={0.7}>
+            <Text style={[styles.sectionLink, { color: colors.primary }]}>+ Add Vehicle</Text>
+          </TouchableOpacity>
         </View>
 
         {vehiclesLoading ? (
@@ -234,9 +419,20 @@ export default function AccountScreen() {
                     {v.license_plate} • Model Year {v.year}
                   </Text>
                 </View>
-                <View style={[styles.carIconBox, { backgroundColor: colors.surface }]}>
-                  <Ionicons name="car-outline" size={20} color={colors.primary} />
-                </View>
+
+                {/* Delete vehicle action */}
+                <TouchableOpacity
+                  style={[styles.deleteVehicleBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  onPress={() => handleDeleteVehicle(v.id, `${v.make} ${v.model}`)}
+                  activeOpacity={0.7}
+                  disabled={deletingVehicleId === v.id}
+                >
+                  {deletingVehicleId === v.id ? (
+                    <ActivityIndicator size="small" color={colors.danger} />
+                  ) : (
+                    <Ionicons name="trash-outline" size={16} color={colors.danger} />
+                  )}
+                </TouchableOpacity>
               </View>
 
               <View style={[styles.vehicleDivider, { backgroundColor: colors.borderSubtle }]} />
@@ -254,16 +450,16 @@ export default function AccountScreen() {
             </View>
           ))
         ) : (
-          <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Ionicons name="car-sport-outline" size={28} color={colors.textMuted} />
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>No Vehicles Registered</Text>
-            <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
-              Register an EV scooter or vehicle to pair with swap stations.
-            </Text>
-          </View>
+          <EmptyState
+            icon="car-sport-outline"
+            title="No Vehicles Registered"
+            description="Add your electric scooter or vehicle to pair with swap stations and reserve slots."
+            actionTitle="Add Vehicle Now"
+            onActionPress={() => setShowAddVehicleModal(true)}
+          />
         )}
 
-        {/* ── Section 3: Subscription Management ────────────────────────────── */}
+        {/* ── Section 3: Subscription & Plans ───────────────────────────────── */}
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>SUBSCRIPTION & PLANS</Text>
         </View>
@@ -296,14 +492,14 @@ export default function AccountScreen() {
             <View style={styles.subCardTop}>
               <View>
                 <Text style={[styles.subPlanTitle, { color: colors.text }]}>Pay-Per-Swap Active</Text>
-                <Text style={[styles.subPlanCycle, { color: colors.textSecondary }]}>Standard ₹80 / swap</Text>
+                <Text style={[styles.subPlanCycle, { color: colors.textSecondary }]}>Standard ₹80 / swap billing</Text>
               </View>
               <StatusBadge status="ACTIVE" label="PAY PER SWAP" size="sm" />
             </View>
           )}
 
           <Button
-            title="Browse All Subscription Plans"
+            title={activeSub ? 'Change Subscription Plan' : 'Browse All Subscription Plans'}
             variant="outline"
             size="sm"
             style={{ marginTop: spacing.md }}
@@ -334,20 +530,6 @@ export default function AccountScreen() {
             </View>
             <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
           </TouchableOpacity>
-
-          <View style={[styles.settingDivider, { backgroundColor: colors.borderSubtle }]} />
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingLeft}>
-              <Ionicons name="call-outline" size={18} color={colors.textSecondary} />
-              <View style={{ marginLeft: spacing.md }}>
-                <Text style={[styles.settingTitle, { color: colors.text }]}>Phone Number</Text>
-                <Text style={[styles.settingSub, { color: colors.textSecondary }]}>
-                  {user?.phone || 'Not provided'}
-                </Text>
-              </View>
-            </View>
-          </View>
         </View>
 
         {/* ── Section 5: Logout ──────────────────────────────────────────────── */}
@@ -363,7 +545,142 @@ export default function AccountScreen() {
         </View>
       </ScrollView>
 
-      {/* Plans Catalog Modal */}
+      {/* ── Modal 1: Edit Profile ────────────────────────────────────────────── */}
+      <Modal
+        visible={showEditProfileModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowEditProfileModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.modalHeaderRow}>
+              <Ionicons name="person-circle-outline" size={22} color={colors.primary} />
+              <Text style={[styles.modalBoxTitle, { color: colors.text }]}>Edit Personal Details</Text>
+            </View>
+
+            <Input
+              label="FULL NAME"
+              placeholder="e.g. Rahul Sharma"
+              value={editFullName}
+              onChangeText={setEditFullName}
+              autoCapitalize="words"
+            />
+
+            <Input
+              label="PHONE NUMBER"
+              placeholder="e.g. +91 98765 43210"
+              value={editPhone}
+              onChangeText={setEditPhone}
+              keyboardType="phone-pad"
+            />
+
+            <View style={styles.modalActions}>
+              <Button
+                title="Cancel"
+                variant="secondary"
+                size="sm"
+                onPress={() => setShowEditProfileModal(false)}
+                style={{ marginRight: spacing.sm }}
+              />
+              <Button
+                title="Save Changes"
+                variant="primary"
+                size="sm"
+                loading={isUpdatingProfile}
+                onPress={handleSaveProfile}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ── Modal 2: Add EV Vehicle ─────────────────────────────────────────── */}
+      <Modal
+        visible={showAddVehicleModal}
+        presentationStyle="pageSheet"
+        animationType="slide"
+        onRequestClose={() => setShowAddVehicleModal(false)}
+      >
+        <View style={[styles.modalCanvas, { backgroundColor: colors.background }]}>
+          <View style={[styles.modalSheetHeader, { borderBottomColor: colors.border }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Register EV Vehicle</Text>
+              <Text style={[styles.modalSub, { color: colors.textSecondary }]}>
+                Pair your electric vehicle for automated battery swap matching
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setShowAddVehicleModal(false)}
+              style={[styles.closeBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <Ionicons name="close" size={20} color={colors.text} />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView contentContainerStyle={styles.addVehicleScroll}>
+            <Input
+              label="VEHICLE MAKE"
+              placeholder="e.g. Ather, Ola Electric, Revolt"
+              value={vMake}
+              onChangeText={setVMake}
+              autoCapitalize="words"
+            />
+
+            <Input
+              label="VEHICLE MODEL"
+              placeholder="e.g. 450X, S1 Pro, RV400"
+              value={vModel}
+              onChangeText={setVModel}
+              autoCapitalize="words"
+            />
+
+            <Input
+              label="MODEL YEAR"
+              placeholder="2024"
+              value={vYear}
+              onChangeText={setVYear}
+              keyboardType="number-pad"
+            />
+
+            <Input
+              label="LICENSE PLATE NUMBER"
+              placeholder="e.g. KA01EV1234"
+              value={vPlate}
+              onChangeText={setVPlate}
+              autoCapitalize="characters"
+            />
+
+            <Input
+              label="BATTERY TYPE SPECIFICATION"
+              placeholder="51.2V-30Ah"
+              value={vBatteryType}
+              onChangeText={setVBatteryType}
+            />
+
+            <Input
+              label="BATTERY CAPACITY (KWH)"
+              placeholder="3.7"
+              value={vCapacityKwh}
+              onChangeText={setVCapacityKwh}
+              keyboardType="decimal-pad"
+            />
+
+            <View style={{ marginTop: spacing.md }}>
+              <Button
+                title={isAddingVehicle ? 'Registering...' : 'Register Vehicle'}
+                variant="primary"
+                size="lg"
+                loading={isAddingVehicle}
+                icon={<Ionicons name="car-sport" size={18} color={colors.primaryForeground} />}
+                onPress={handleAddVehicle}
+              />
+            </View>
+          </ScrollView>
+        </View>
+      </Modal>
+
+      {/* ── Modal 3: Plans Catalog & Subscription ──────────────────────────── */}
       <Modal
         visible={showPlansModal}
         animationType="slide"
@@ -371,11 +688,11 @@ export default function AccountScreen() {
         onRequestClose={() => setShowPlansModal(false)}
       >
         <View style={[styles.modalCanvas, { backgroundColor: colors.background }]}>
-          <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+          <View style={[styles.modalSheetHeader, { borderBottomColor: colors.border }]}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>Subscription Plans</Text>
               <Text style={[styles.modalSub, { color: colors.textSecondary }]}>
-                Flexible plans for daily EV commuters & occasional riders
+                Select an EV commuter package or stay on Pay-Per-Swap
               </Text>
             </View>
             <TouchableOpacity
@@ -387,46 +704,86 @@ export default function AccountScreen() {
           </View>
 
           <ScrollView contentContainerStyle={styles.plansScroll}>
-            {plans.map((p) => (
-              <View
-                key={p.id}
-                style={[styles.planCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-              >
-                <View style={styles.planCardTop}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.planCardName, { color: colors.text }]}>{p.name}</Text>
-                    <Text style={[styles.planCardDesc, { color: colors.textSecondary }]}>{p.description}</Text>
-                  </View>
-                  <Text style={[styles.planPrice, { color: colors.primary }]}>
-                    ₹{p.price_inr.toFixed(0)}
+            {/* Pay-Per-Swap Card */}
+            <View style={[styles.planCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={styles.planCardTop}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.planCardName, { color: colors.text }]}>Standard Pay-Per-Swap</Text>
+                  <Text style={[styles.planCardDesc, { color: colors.textSecondary }]}>
+                    No monthly commitment. Pay standard ₹80 flat fee per swap.
                   </Text>
                 </View>
+                <Text style={[styles.planPrice, { color: colors.primary }]}>₹80 / swap</Text>
+              </View>
+            </View>
 
-                <View style={[styles.planCardDivider, { backgroundColor: colors.borderSubtle }]} />
+            {plans.map((p) => {
+              const isCurrent = activeSub?.plan_id === p.id;
+              const isSubscribingThis = subscribingPlanId === p.id;
 
-                <View style={styles.planFeatureRow}>
-                  <View style={styles.planFeature}>
-                    <Ionicons name="repeat" size={14} color={colors.primary} />
-                    <Text style={[styles.featureText, { color: colors.text }]}>
-                      {p.swaps_included === 0 ? 'Unlimited Swaps' : `${p.swaps_included} Swaps / Cycle`}
+              return (
+                <View
+                  key={p.id}
+                  style={[
+                    styles.planCard,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: isCurrent ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.planCardTop}>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={[styles.planCardName, { color: colors.text }]}>{p.name}</Text>
+                        {isCurrent && (
+                          <View style={[styles.currentPlanBadge, { backgroundColor: colors.primarySubtle }]}>
+                            <Text style={[styles.currentPlanText, { color: colors.primary }]}>ACTIVE</Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={[styles.planCardDesc, { color: colors.textSecondary }]}>{p.description}</Text>
+                    </View>
+                    <Text style={[styles.planPrice, { color: colors.primary }]}>
+                      ₹{p.price_inr.toFixed(0)}
                     </Text>
                   </View>
-                  {p.swap_discount_pct > 0 && (
+
+                  <View style={[styles.planCardDivider, { backgroundColor: colors.borderSubtle }]} />
+
+                  <View style={styles.planFeatureRow}>
                     <View style={styles.planFeature}>
-                      <Ionicons name="pricetag" size={14} color={colors.accent} />
+                      <Ionicons name="repeat" size={14} color={colors.primary} />
                       <Text style={[styles.featureText, { color: colors.text }]}>
-                        {p.swap_discount_pct}% Discount on Pay-Per-Swap
+                        {p.swaps_included === 0 ? 'Unlimited Swaps' : `${p.swaps_included} Swaps / Cycle`}
                       </Text>
                     </View>
-                  )}
+                    {p.swap_discount_pct > 0 && (
+                      <View style={styles.planFeature}>
+                        <Ionicons name="pricetag" size={14} color={colors.accent} />
+                        <Text style={[styles.featureText, { color: colors.text }]}>
+                          {p.swap_discount_pct}% Discount on extra swaps
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+
+                  <Button
+                    title={isCurrent ? 'Renew Current Plan' : 'Subscribe to Plan'}
+                    variant={isCurrent ? 'outline' : 'primary'}
+                    size="sm"
+                    loading={isSubscribingThis}
+                    style={{ marginTop: spacing.md }}
+                    onPress={() => handleSubscribePlan(p)}
+                  />
                 </View>
-              </View>
-            ))}
+              );
+            })}
           </ScrollView>
         </View>
       </Modal>
 
-      {/* Host Config Modal */}
+      {/* ── Modal 4: Host Config ────────────────────────────────────────────── */}
       <Modal
         visible={showConfigModal}
         transparent
@@ -500,39 +857,73 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   scrollContent: {
-    padding: spacing.lg,
-    paddingTop: 0,
+    paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xxxl + 20,
   },
   profileCard: {
     borderRadius: borderRadius.lg,
-    padding: spacing.xl,
-    alignItems: 'center',
+    padding: spacing.md,
     borderWidth: 1,
     marginBottom: spacing.md,
   },
+  profileTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    marginBottom: spacing.sm,
   },
   avatarText: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '800',
+  },
+  profileTextCol: {
+    flex: 1,
+    marginLeft: spacing.md,
   },
   profileName: {
     fontSize: 18,
     fontWeight: '800',
   },
   profileEmail: {
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 2,
   },
+  profilePhone: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  profileDivider: {
+    height: 1,
+    marginVertical: spacing.md,
+  },
+  profileBottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  editProfileBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 6,
+    borderRadius: borderRadius.round,
+    borderWidth: 1,
+  },
+  editProfileText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
   sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginTop: spacing.md,
     marginBottom: spacing.sm,
   },
@@ -541,12 +932,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.8,
   },
-  // Theme Selector
+  sectionLink: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
   themeSelectorCard: {
     flexDirection: 'row',
     borderRadius: borderRadius.lg,
-    padding: 4,
+    padding: 3,
     borderWidth: 1,
+    marginBottom: spacing.md,
     gap: 4,
   },
   themeOptionBtn: {
@@ -554,62 +949,62 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: spacing.sm + 2,
+    gap: 4,
+    paddingVertical: 10,
     borderRadius: borderRadius.md,
     borderWidth: 1,
-    gap: 6,
   },
   themeOptionText: {
     fontSize: 11,
   },
-  // Vehicle Card
   vehicleCard: {
     borderRadius: borderRadius.lg,
     padding: spacing.md,
     borderWidth: 1,
-    marginBottom: spacing.sm + 2,
+    marginBottom: spacing.sm,
   },
   vehicleTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
   },
   vehicleTitleArea: {
     flex: 1,
+    marginRight: spacing.sm,
   },
   vehicleNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
   },
   vehicleName: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
   },
   primaryPill: {
     paddingHorizontal: 6,
-    paddingVertical: 1,
+    paddingVertical: 2,
     borderRadius: borderRadius.sm,
   },
   primaryPillText: {
     fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+    fontWeight: '700',
   },
   vehiclePlate: {
     fontSize: 12,
     marginTop: 2,
   },
-  carIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  deleteVehicleBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
   },
   vehicleDivider: {
     height: 1,
-    marginVertical: spacing.sm,
+    marginVertical: spacing.sm + 2,
   },
   vehicleBottom: {
     flexDirection: 'row',
@@ -619,26 +1014,26 @@ const styles = StyleSheet.create({
   vLabel: {
     fontSize: 9,
     fontWeight: '700',
-    letterSpacing: 0.4,
-    marginBottom: 2,
+    letterSpacing: 0.5,
   },
   vVal: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
+    marginTop: 2,
   },
-  // Subscription Card
   subCard: {
     borderRadius: borderRadius.lg,
     padding: spacing.md,
     borderWidth: 1,
+    marginBottom: spacing.md,
   },
   subCardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
   },
   subPlanTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
   },
   subPlanCycle: {
@@ -646,23 +1041,23 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   subStatsRow: {
-    marginTop: spacing.sm,
-    gap: 3,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm + 2,
   },
   subStatText: {
     fontSize: 12,
   },
-  // Settings
   cardGroup: {
     borderRadius: borderRadius.lg,
-    paddingHorizontal: spacing.md,
     borderWidth: 1,
+    marginBottom: spacing.md,
   },
   settingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: spacing.md,
+    padding: spacing.md,
   },
   settingLeft: {
     flexDirection: 'row',
@@ -677,34 +1072,45 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
   },
-  settingDivider: {
-    height: 1,
-  },
   logoutWrapper: {
-    marginTop: spacing.xl,
+    marginTop: spacing.lg,
   },
-  emptyCard: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.xl,
-    alignItems: 'center',
+  // Modal Common
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
     justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  modalBox: {
+    borderRadius: borderRadius.lg,
+    padding: spacing.lg,
     borderWidth: 1,
-    gap: 4,
   },
-  emptyTitle: {
-    fontSize: 15,
+  modalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  modalBoxTitle: {
+    fontSize: 16,
     fontWeight: '700',
-    marginTop: spacing.xs,
   },
-  emptySub: {
+  modalBoxDesc: {
     fontSize: 12,
-    textAlign: 'center',
+    lineHeight: 16,
+    marginBottom: spacing.md,
   },
-  // Modal
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: spacing.md,
+  },
   modalCanvas: {
     flex: 1,
   },
-  modalHeader: {
+  modalSheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -728,15 +1134,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
   },
+  addVehicleScroll: {
+    padding: spacing.lg,
+    paddingBottom: spacing.xxxl,
+  },
   plansScroll: {
     padding: spacing.lg,
     paddingBottom: spacing.xxxl,
-    gap: spacing.md,
   },
   planCard: {
     borderRadius: borderRadius.lg,
     padding: spacing.md,
-    borderWidth: 1,
+    borderWidth: 1.5,
+    marginBottom: spacing.md,
   },
   planCardTop: {
     flexDirection: 'row',
@@ -749,19 +1159,18 @@ const styles = StyleSheet.create({
   },
   planCardDesc: {
     fontSize: 12,
-    marginTop: 3,
+    marginTop: 4,
   },
   planPrice: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '800',
-    marginLeft: spacing.md,
   },
   planCardDivider: {
     height: 1,
-    marginVertical: spacing.sm + 2,
+    marginVertical: spacing.sm,
   },
   planFeatureRow: {
-    gap: 6,
+    gap: 4,
   },
   planFeature: {
     flexDirection: 'row',
@@ -770,40 +1179,14 @@ const styles = StyleSheet.create({
   },
   featureText: {
     fontSize: 12,
-    fontWeight: '500',
   },
-  // Small Modal Box
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.xl,
+  currentPlanBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: borderRadius.sm,
   },
-  modalBox: {
-    width: '100%',
-    borderRadius: borderRadius.lg,
-    padding: spacing.xl,
-    borderWidth: 1,
-  },
-  modalHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.xs,
-  },
-  modalBoxTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  modalBoxDesc: {
-    fontSize: 12,
-    lineHeight: 17,
-    marginBottom: spacing.md,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: spacing.md,
+  currentPlanText: {
+    fontSize: 9,
+    fontWeight: '800',
   },
 });

@@ -1,10 +1,10 @@
 /**
  * BaaS Customer Mobile — Modern Organic EV Battery Gauge
  * Features:
- * - Smooth spring/timing animation on SOC telemetry changes
- * - Compact mode (for Home tab) & Detailed mode (for Battery tab)
+ * - Large animated SOC indicator
+ * - Live telemetry indicators (SOH, Voltage, Current, Temperature, Charging/Discharging)
+ * - Compact mode (Home tab) & Detailed mode (Battery tab)
  * - Organic EV Green palette (#9BEA51 in dark, #16A34A in light)
- * - Clean iOS card typography and health breakdown
  */
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated } from 'react-native';
@@ -12,23 +12,34 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { borderRadius, spacing } from '../constants/theme';
 import { StatusBadge } from './StatusBadge';
-import { BatteryPassport } from '../types/api';
+import { BatteryPassport, TelemetryRecord } from '../types/api';
 
 interface BatteryGaugeProps {
   battery: BatteryPassport | null;
+  telemetry?: TelemetryRecord | null;
   compact?: boolean;
-  onActionPress?: () => void;
+  isLive?: boolean;
 }
 
 export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
   battery,
+  telemetry,
   compact = false,
-  onActionPress,
+  isLive = false,
 }) => {
-  const { colors, isDark } = useTheme();
-  const animatedWidth = useRef(new Animated.Value(battery?.soc ?? 0)).current;
+  const { colors } = useTheme();
 
-  const targetSoc = battery ? Math.max(0, Math.min(100, battery.soc)) : 0;
+  // Use live telemetry if available, fallback to battery snapshot
+  const activeSoc = telemetry?.soc ?? battery?.soc ?? 0;
+  const activeSoh = telemetry?.soh ?? battery?.soh ?? 0;
+  const activeVoltage = telemetry?.voltage ?? battery?.nominal_voltage ?? 0;
+  const activeCurrent = telemetry?.current ?? 0;
+  const activeTemp = telemetry?.temperature ?? 28.0;
+  const isCharging = telemetry?.is_charging ?? (battery?.status === 'CHARGING');
+  const isDischarging = activeCurrent < 0;
+
+  const targetSoc = Math.max(0, Math.min(100, activeSoc));
+  const animatedWidth = useRef(new Animated.Value(targetSoc)).current;
 
   useEffect(() => {
     Animated.timing(animatedWidth, {
@@ -72,8 +83,8 @@ export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
     outputRange: ['0%', '100%'],
   });
 
+  // ── Compact Mode (Home Tab) ────────────────────────────────────────────────
   if (compact) {
-    // ── Concise Home Overview Layout ──────────────────────────────────────────
     return (
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={styles.topRow}>
@@ -99,14 +110,13 @@ export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
             <Text style={[styles.socUnitCompact, { color: colors.textSecondary }]}>% SOC</Text>
           </View>
           <View style={styles.compactMetaGroup}>
-            <Text style={[styles.compactMetaLabel, { color: colors.textMuted }]}>HEALTH</Text>
+            <Text style={[styles.compactMetaLabel, { color: colors.textMuted }]}>HEALTH (SOH)</Text>
             <Text style={[styles.compactMetaValue, { color: colors.primary }]}>
-              {battery.soh.toFixed(1)}% SOH
+              {activeSoh.toFixed(1)}% SOH
             </Text>
           </View>
         </View>
 
-        {/* Minimal Organic Progress Bar */}
         <View style={[styles.progressTrack, { backgroundColor: colors.surface }]}>
           <Animated.View
             style={[
@@ -119,7 +129,7 @@ export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
     );
   }
 
-  // ── Detailed Battery Tab Layout ─────────────────────────────────────────────
+  // ── Detailed Mode (Battery Tab) ───────────────────────────────────────────
   return (
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <View style={styles.topRow}>
@@ -134,7 +144,16 @@ export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
             </Text>
           </View>
         </View>
-        <StatusBadge status={battery.status} />
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {isLive && (
+            <View style={[styles.liveBmsChip, { backgroundColor: colors.primarySubtle }]}>
+              <View style={[styles.liveDot, { backgroundColor: colors.primary }]} />
+              <Text style={[styles.liveBmsText, { color: colors.primary }]}>LIVE BMS</Text>
+            </View>
+          )}
+          <StatusBadge status={battery.status} size="sm" />
+        </View>
       </View>
 
       {/* Main SOC Display */}
@@ -148,12 +167,11 @@ export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
           <View style={[styles.chip, { backgroundColor: colors.primarySubtle }]}>
             <Ionicons name={chargeIcon} size={15} color={statusColor} />
             <Text style={[styles.chipText, { color: colors.primary }]}>
-              {targetSoc > 20 ? 'HEALTHY' : 'NEEDS SWAP'}
+              {isCharging ? 'CHARGING' : isDischarging ? 'DISCHARGING' : targetSoc > 20 ? 'OPTIMAL' : 'LOW'}
             </Text>
           </View>
         </View>
 
-        {/* Modern Bar */}
         <View style={[styles.progressTrackLarge, { backgroundColor: colors.surface }]}>
           <Animated.View
             style={[
@@ -164,12 +182,12 @@ export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
         </View>
       </View>
 
-      {/* Key Metrics Grid */}
+      {/* Telemetry Multi-Stat Grid */}
       <View style={[styles.metricsGrid, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
         <View style={styles.metricItem}>
-          <Text style={[styles.metricLabel, { color: colors.textMuted }]}>STATE OF HEALTH</Text>
+          <Text style={[styles.metricLabel, { color: colors.textMuted }]}>HEALTH (SOH)</Text>
           <Text style={[styles.metricValue, { color: colors.text }]}>
-            {battery.soh.toFixed(1)}%
+            {activeSoh.toFixed(1)}%
           </Text>
         </View>
 
@@ -178,25 +196,25 @@ export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
         <View style={styles.metricItem}>
           <Text style={[styles.metricLabel, { color: colors.textMuted }]}>VOLTAGE</Text>
           <Text style={[styles.metricValue, { color: colors.text }]}>
-            {battery.nominal_voltage.toFixed(1)} V
+            {activeVoltage.toFixed(1)} V
           </Text>
         </View>
 
         <View style={[styles.metricDivider, { backgroundColor: colors.border }]} />
 
         <View style={styles.metricItem}>
-          <Text style={[styles.metricLabel, { color: colors.textMuted }]}>CAPACITY</Text>
-          <Text style={[styles.metricValue, { color: colors.text }]}>
-            {battery.capacity_kwh.toFixed(2)} kWh
+          <Text style={[styles.metricLabel, { color: colors.textMuted }]}>TEMPERATURE</Text>
+          <Text style={[styles.metricValue, { color: activeTemp >= 45 ? colors.danger : colors.text }]}>
+            {activeTemp.toFixed(1)}°C
           </Text>
         </View>
 
         <View style={[styles.metricDivider, { backgroundColor: colors.border }]} />
 
         <View style={styles.metricItem}>
-          <Text style={[styles.metricLabel, { color: colors.textMuted }]}>CYCLES</Text>
+          <Text style={[styles.metricLabel, { color: colors.textMuted }]}>CURRENT</Text>
           <Text style={[styles.metricValue, { color: colors.text }]}>
-            {battery.charge_cycles}
+            {activeCurrent.toFixed(1)} A
           </Text>
         </View>
       </View>
@@ -207,7 +225,7 @@ export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
 const styles = StyleSheet.create({
   card: {
     borderRadius: borderRadius.lg,
-    padding: spacing.lg,
+    padding: spacing.md + 2,
     borderWidth: 1,
     marginBottom: spacing.md,
   },
@@ -265,6 +283,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 1,
   },
+  liveBmsChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: borderRadius.round,
+  },
+  liveDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+  },
+  liveBmsText: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
   // Compact
   compactSocRow: {
     flexDirection: 'row',
@@ -290,7 +326,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   compactMetaLabel: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '700',
     letterSpacing: 0.5,
   },
@@ -323,7 +359,7 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
   },
   socNumberLarge: {
-    fontSize: 48,
+    fontSize: 52,
     fontWeight: '800',
     letterSpacing: -1,
   },
@@ -351,7 +387,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     borderRadius: borderRadius.md,
     paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.xs,
     borderWidth: 1,
   },
   metricItem: {
@@ -365,11 +401,11 @@ const styles = StyleSheet.create({
   metricLabel: {
     fontSize: 9,
     fontWeight: '700',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
     marginBottom: 4,
   },
   metricValue: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
 });

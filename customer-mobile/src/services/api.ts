@@ -4,7 +4,7 @@
  * - Dynamic base URL resolution (LAN IP / Config)
  * - Automatic Bearer token injection
  * - Transparent 401 token refresh rotation
- * - Clean typed API service methods for all 5 tabs
+ * - Full CRUD client methods for all 5 tabs
  */
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { getApiBaseUrl } from '../constants/config';
@@ -19,17 +19,21 @@ import {
   User,
   LoginPayload,
   RegisterPayload,
+  UpdateProfilePayload,
   BatteryPassport,
   TelemetryRecord,
   SafetyAlert,
   Subscription,
   Plan,
+  SubscribePayload,
   Transaction,
   Station,
   StationAvailability,
   Reservation,
+  CreateReservationPayload,
   SwapHistory,
   Vehicle,
+  CreateVehiclePayload,
 } from '../types/api';
 
 // Create base axios instance
@@ -184,9 +188,23 @@ export const customerApi = {
     return res.data;
   },
 
+  updateProfile: async (payload: UpdateProfilePayload): Promise<User> => {
+    const res = await apiClient.patch<User>('/api/v1/customers/me', payload);
+    return res.data;
+  },
+
   listVehicles: async (): Promise<Vehicle[]> => {
     const res = await apiClient.get<Vehicle[]>('/api/v1/customers/me/vehicles');
     return res.data;
+  },
+
+  addVehicle: async (payload: CreateVehiclePayload): Promise<Vehicle> => {
+    const res = await apiClient.post<Vehicle>('/api/v1/customers/me/vehicles', payload);
+    return res.data;
+  },
+
+  deleteVehicle: async (vehicleId: number): Promise<void> => {
+    await apiClient.delete(`/api/v1/customers/me/vehicles/${vehicleId}`);
   },
 };
 
@@ -231,6 +249,11 @@ export const subscriptionApi = {
     return res.data;
   },
 
+  subscribe: async (payload: SubscribePayload): Promise<Transaction> => {
+    const res = await apiClient.post<Transaction>('/api/v1/subscriptions/subscribe', payload);
+    return res.data;
+  },
+
   listTransactions: async (): Promise<Transaction[]> => {
     const res = await apiClient.get<Transaction[]>('/api/v1/subscriptions/transactions');
     return res.data;
@@ -252,6 +275,16 @@ export const stationApi = {
 export const reservationApi = {
   listMyReservations: async (): Promise<Reservation[]> => {
     const res = await apiClient.get<Reservation[]>('/api/v1/reservations');
+    return res.data;
+  },
+
+  createReservation: async (payload: CreateReservationPayload): Promise<Reservation> => {
+    const res = await apiClient.post<Reservation>('/api/v1/reservations', payload);
+    return res.data;
+  },
+
+  cancelReservation: async (reservationId: number): Promise<Reservation> => {
+    const res = await apiClient.post<Reservation>(`/api/v1/reservations/${reservationId}/cancel`);
     return res.data;
   },
 

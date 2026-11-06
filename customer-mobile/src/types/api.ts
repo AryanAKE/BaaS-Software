@@ -35,6 +35,11 @@ export interface RegisterPayload {
   password: string;
 }
 
+export interface UpdateProfilePayload {
+  full_name?: string;
+  phone?: string;
+}
+
 export type BatteryStatus =
   | 'AVAILABLE'
   | 'CHARGING'
@@ -116,6 +121,11 @@ export interface Plan {
   is_active: boolean;
 }
 
+export interface SubscribePayload {
+  plan_id: number;
+  simulate_failure?: boolean;
+}
+
 export type StationStatus = 'ACTIVE' | 'MAINTENANCE' | 'OFFLINE';
 export type SlotStatus = 'AVAILABLE' | 'CHARGING' | 'RESERVED' | 'FAULT' | 'EMPTY';
 
@@ -193,6 +203,13 @@ export interface Reservation {
   created_at: string;
 }
 
+export interface CreateReservationPayload {
+  station_id: number;
+  vehicle_id: number;
+  scheduled_time?: string;
+  notes?: string;
+}
+
 export interface SwapHistory {
   id: number;
   reservation_id: number | null;
@@ -222,6 +239,16 @@ export interface Vehicle {
   is_primary: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface CreateVehiclePayload {
+  make: string;
+  model: string;
+  year: number;
+  license_plate: string;
+  battery_type: string;
+  battery_capacity_kwh: number;
+  is_primary?: boolean;
 }
 
 export interface Transaction {

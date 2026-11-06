@@ -21,7 +21,6 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useDashboardData } from '../../src/hooks/useDashboard';
 import { BatteryGauge } from '../../src/components/BatteryGauge';
 import { StationPreviewCard } from '../../src/components/StationPreviewCard';
-import { QuickAction } from '../../src/components/QuickAction';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { SkeletonLoader } from '../../src/components/SkeletonLoader';
 import { spacing, borderRadius } from '../../src/constants/theme';
@@ -37,10 +36,19 @@ export default function HomeScreen() {
     subscriptionLoading,
     stations,
     stationsLoading,
+    reservations,
+    reservationsLoading,
+    swaps,
+    swapsLoading,
     isInitialLoading,
     isRefreshing,
     refetchAll,
   } = useDashboardData();
+
+  const activeReservation = reservations.find(
+    (r) => r.status === 'CONFIRMED' || r.status === 'PENDING'
+  ) || reservations[0];
+  const latestSwap = swaps[0];
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -109,32 +117,37 @@ export default function HomeScreen() {
           <BatteryGauge battery={battery ?? null} compact />
         )}
 
-        {/* ── 2. Quick Actions ─────────────────────────────────────────────── */}
-        <View style={[styles.quickActionsRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <QuickAction
-            label="Stations"
-            icon="compass-outline"
-            color={colors.primary}
+        {/* ── 2. Quick Important Actions (No duplicate navigation tabs) ────── */}
+        <View style={styles.actionCardsRow}>
+          <TouchableOpacity
+            style={[styles.actionCard, { backgroundColor: colors.card, borderColor: colors.border }]}
             onPress={() => router.push('/(tabs)/stations')}
-          />
-          <QuickAction
-            label="Battery BMS"
-            icon="flash-outline"
-            color={colors.primary}
+            activeOpacity={0.75}
+          >
+            <View style={[styles.actionIconBox, { backgroundColor: colors.primarySubtle }]}>
+              <Ionicons name="calendar-outline" size={18} color={colors.primary} />
+            </View>
+            <View style={styles.actionTextArea}>
+              <Text style={[styles.actionCardTitle, { color: colors.text }]}>Reserve a Slot</Text>
+              <Text style={[styles.actionCardSub, { color: colors.textSecondary }]}>Book at nearest hub</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.actionCard, { backgroundColor: colors.card, borderColor: colors.border }]}
             onPress={() => router.push('/(tabs)/battery')}
-          />
-          <QuickAction
-            label="Activity"
-            icon="time-outline"
-            color={colors.primary}
-            onPress={() => router.push('/(tabs)/activity')}
-          />
-          <QuickAction
-            label="Account"
-            icon="person-outline"
-            color={colors.primary}
-            onPress={() => router.push('/(tabs)/account')}
-          />
+            activeOpacity={0.75}
+          >
+            <View style={[styles.actionIconBox, { backgroundColor: colors.primarySubtle }]}>
+              <Ionicons name="shield-checkmark-outline" size={18} color={colors.primary} />
+            </View>
+            <View style={styles.actionTextArea}>
+              <Text style={[styles.actionCardTitle, { color: colors.text }]}>Battery Health</Text>
+              <Text style={[styles.actionCardSub, { color: colors.textSecondary }]}>Live BMS & passport</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+          </TouchableOpacity>
         </View>
 
         {/* ── 3. Subscription Summary ──────────────────────────────────────── */}
@@ -222,6 +235,68 @@ export default function HomeScreen() {
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>No stations available nearby.</Text>
           </View>
         )}
+
+        {/* ── 5. Recent Activity Preview ───────────────────────────────────── */}
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>RECENT ACTIVITY</Text>
+          <TouchableOpacity onPress={() => router.push('/(tabs)/activity')} activeOpacity={0.7}>
+            <Text style={[styles.sectionLink, { color: colors.primary }]}>View History →</Text>
+          </TouchableOpacity>
+        </View>
+
+        {reservationsLoading || swapsLoading ? (
+          <SkeletonLoader height={74} borderRadiusValue={borderRadius.md} />
+        ) : activeReservation ? (
+          <TouchableOpacity
+            style={[styles.activityPreviewCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            onPress={() => router.push('/(tabs)/activity')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.activityTopRow}>
+              <View style={styles.activityIconTitle}>
+                <View style={[styles.activityIconBox, { backgroundColor: colors.primarySubtle }]}>
+                  <Ionicons name="calendar" size={16} color={colors.primary} />
+                </View>
+                <View>
+                  <Text style={[styles.activityStationName, { color: colors.text }]}>
+                    {activeReservation.station_name || `Station #${activeReservation.station_id}`}
+                  </Text>
+                  <Text style={[styles.activityDetailText, { color: colors.textSecondary }]}>
+                    {activeReservation.vehicle_license_plate || 'EV Swap Slot'} • ₹{activeReservation.price_amount.toFixed(0)}
+                  </Text>
+                </View>
+              </View>
+              <StatusBadge status={activeReservation.status} size="sm" />
+            </View>
+          </TouchableOpacity>
+        ) : latestSwap ? (
+          <TouchableOpacity
+            style={[styles.activityPreviewCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            onPress={() => router.push('/(tabs)/activity')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.activityTopRow}>
+              <View style={styles.activityIconTitle}>
+                <View style={[styles.activityIconBox, { backgroundColor: colors.surface }]}>
+                  <Ionicons name="repeat" size={16} color={colors.primary} />
+                </View>
+                <View>
+                  <Text style={[styles.activityStationName, { color: colors.text }]}>
+                    Battery Swap #{latestSwap.id}
+                  </Text>
+                  <Text style={[styles.activityDetailText, { color: colors.textSecondary }]}>
+                    Station #{latestSwap.station_id} • {latestSwap.battery_given_soc !== null ? `${latestSwap.battery_given_soc.toFixed(0)}% SOC` : 'Completed'}
+                  </Text>
+                </View>
+              </View>
+              <StatusBadge status="COMPLETED" size="sm" />
+            </View>
+          </TouchableOpacity>
+        ) : (
+          <View style={[styles.emptyBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.emptyText, { color: colors.textMuted }]}>No recent activity yet.</Text>
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -276,14 +351,37 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  quickActionsRow: {
+  actionCardsRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    borderRadius: borderRadius.lg,
-    paddingVertical: spacing.sm + 2,
-    paddingHorizontal: spacing.sm,
-    borderWidth: 1,
+    gap: spacing.sm,
     marginBottom: spacing.md,
+  },
+  actionCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: borderRadius.md,
+    padding: spacing.sm + 2,
+    borderWidth: 1,
+  },
+  actionIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.xs + 2,
+  },
+  actionTextArea: {
+    flex: 1,
+  },
+  actionCardTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  actionCardSub: {
+    fontSize: 10,
+    marginTop: 1,
   },
   subCard: {
     borderRadius: borderRadius.lg,
@@ -346,6 +444,39 @@ const styles = StyleSheet.create({
   },
   paySubtitle: {
     fontSize: 12,
+    marginTop: 2,
+  },
+  activityPreviewCard: {
+    borderRadius: borderRadius.md,
+    padding: spacing.md,
+    borderWidth: 1,
+    marginBottom: spacing.sm,
+  },
+  activityTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  activityIconTitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: spacing.sm,
+  },
+  activityIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.sm,
+  },
+  activityStationName: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  activityDetailText: {
+    fontSize: 11,
     marginTop: 2,
   },
   emptyBox: {

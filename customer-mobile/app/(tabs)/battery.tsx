@@ -1,9 +1,10 @@
 /**
  * BaaS Customer Mobile — Battery Passport & Live BMS Telemetry Tab
  * Dedicated screen for battery health, time-series telemetry records, passport specs, and safety alerts.
+ * Features live WebSocket stream via useBatteryWebSocket with clear distinction from REST polling.
  * Modern Organic EV design (AMOLED Pure Black & Clean Light Mode).
  */
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -17,15 +18,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 
 import { useTheme } from '../../src/context/ThemeContext';
-import { batteryApi } from '../../src/services/api';
+import { batteryApi, reservationApi } from '../../src/services/api';
+import { useBatteryWebSocket } from '../../src/services/websocket';
 import { BatteryGauge } from '../../src/components/BatteryGauge';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { SkeletonLoader } from '../../src/components/SkeletonLoader';
+import { EmptyState } from '../../src/components/EmptyState';
 import { spacing, borderRadius } from '../../src/constants/theme';
 
 export default function BatteryScreen() {
   const { colors } = useTheme();
-  const [activeSegment, setActiveSegment] = useState<'TELEMETRY' | 'PASSPORT' | 'ALERTS'>('TELEMETRY');
+  const [activeSegment, setActiveSegment] = useState<'TELEMETRY' | 'PASSPORT' | 'HISTORY' | 'ALERTS'>('TELEMETRY');
 
   // 1. Current Swapped Battery
   const {
@@ -42,21 +45,31 @@ export default function BatteryScreen() {
 
   const batteryUid = battery?.battery_uid;
 
-  // 2. Time-series Telemetry
+  // 2. Real-Time WebSocket BMS Stream
   const {
-    data: telemetry = [],
+    isConnected: isWsConnected,
+    liveTelemetry,
+    liveAlerts,
+    liveStatus,
+    lastEventTime,
+    reconnect: reconnectWs,
+  } = useBatteryWebSocket(batteryUid);
+
+  // 3. Time-series Telemetry (REST fallback & history)
+  const {
+    data: restTelemetry = [],
     isLoading: telemetryLoading,
     refetch: refetchTelemetry,
   } = useQuery({
     queryKey: ['batteryTelemetry', batteryUid],
     queryFn: () => (batteryUid ? batteryApi.getBatteryTelemetry(batteryUid, 20) : []),
     enabled: !!batteryUid,
-    refetchInterval: 15000,
+    refetchInterval: isWsConnected ? false : 15000, // Disable REST polling when WebSocket is live!
   });
 
-  // 3. Safety Alerts
+  // 4. Safety Alerts (REST + WebSocket combined)
   const {
-    data: alerts = [],
+    data: restAlerts = [],
     isLoading: alertsLoading,
     refetch: refetchAlerts,
   } = useQuery({
@@ -65,8 +78,43 @@ export default function BatteryScreen() {
     enabled: !!batteryUid,
   });
 
+  // 5. Swap History for Battery
+  const {
+    data: swapHistory = [],
+    isLoading: historyLoading,
+    refetch: refetchHistory,
+  } = useQuery({
+    queryKey: ['mySwapHistoryForBattery'],
+    queryFn: () => reservationApi.listMySwapHistory(),
+    staleTime: 30000,
+  });
+
+  // Merge live WebSocket alerts with REST alerts (avoid duplicate IDs)
+  const combinedAlerts = useMemo(() => {
+    const alertMap = new Map<number, any>();
+    liveAlerts.forEach((a) => alertMap.set(a.id, a));
+    restAlerts.forEach((a) => {
+      if (!alertMap.has(a.id)) alertMap.set(a.id, a);
+    });
+    return Array.from(alertMap.values());
+  }, [liveAlerts, restAlerts]);
+
+  // Combined telemetry records: prepend live record if available
+  const combinedTelemetry = useMemo(() => {
+    if (liveTelemetry) {
+      return [liveTelemetry, ...restTelemetry.filter((r) => r.id !== liveTelemetry.id)];
+    }
+    return restTelemetry;
+  }, [liveTelemetry, restTelemetry]);
+
   const onRefresh = async () => {
-    await Promise.allSettled([refetchBattery(), refetchTelemetry(), refetchAlerts()]);
+    await Promise.allSettled([
+      refetchBattery(),
+      refetchTelemetry(),
+      refetchAlerts(),
+      refetchHistory(),
+    ]);
+    if (!isWsConnected) reconnectWs();
   };
 
   const formatTime = (isoString?: string) => {
@@ -116,14 +164,68 @@ export default function BatteryScreen() {
           />
         }
       >
-        {/* Main Gauge Card (Detailed Mode) */}
+        {/* ── Real-Time Connection Status Indicator Banner ───────────────────── */}
+        <TouchableOpacity
+          style={[
+            styles.streamStatusBanner,
+            {
+              backgroundColor: isWsConnected ? colors.primarySubtle : colors.surface,
+              borderColor: isWsConnected ? colors.primary : colors.border,
+            },
+          ]}
+          onPress={reconnectWs}
+          activeOpacity={0.8}
+        >
+          <View style={styles.bannerLeft}>
+            <View
+              style={[
+                styles.streamDot,
+                { backgroundColor: isWsConnected ? colors.primary : colors.textMuted },
+              ]}
+            />
+            <View>
+              <Text
+                style={[
+                  styles.streamTitle,
+                  { color: isWsConnected ? colors.primary : colors.text },
+                ]}
+              >
+                {isWsConnected
+                  ? 'LIVE BMS STREAM (WebSocket Active)'
+                  : 'REST TELEMETRY (Periodic Polling)'}
+              </Text>
+              <Text style={[styles.streamSubtitle, { color: colors.textSecondary }]}>
+                {isWsConnected
+                  ? lastEventTime
+                    ? `Last tick: ${lastEventTime.toLocaleTimeString()}`
+                    : 'Awaiting telemetry tick...'
+                  : 'Tap to connect live WebSocket stream'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.bannerRight}>
+            <Ionicons
+              name={isWsConnected ? 'radio' : 'cloud-offline-outline'}
+              size={18}
+              color={isWsConnected ? colors.primary : colors.textSecondary}
+            />
+          </View>
+        </TouchableOpacity>
+
+        {/* Main Battery Gauge Card (Detailed Mode with Live Telemetry injection) */}
         {batteryLoading ? (
           <SkeletonLoader height={220} borderRadiusValue={borderRadius.lg} style={{ marginBottom: spacing.lg }} />
         ) : (
-          <BatteryGauge battery={battery ?? null} compact={false} />
+          <BatteryGauge
+            battery={battery ? { ...battery, status: (liveStatus as any) || battery.status } : null}
+            telemetry={liveTelemetry || combinedTelemetry[0] || null}
+            compact={false}
+            isLive={isWsConnected}
+          />
         )}
 
-        {/* Segmented Control */}
+        {/* Segmented Navigation Control */}
         <View style={[styles.segmentContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <TouchableOpacity
             style={[
@@ -139,7 +241,7 @@ export default function BatteryScreen() {
                 { color: activeSegment === 'TELEMETRY' ? colors.primary : colors.textSecondary },
               ]}
             >
-              Live Telemetry
+              Telemetry
             </Text>
           </TouchableOpacity>
 
@@ -157,7 +259,25 @@ export default function BatteryScreen() {
                 { color: activeSegment === 'PASSPORT' ? colors.primary : colors.textSecondary },
               ]}
             >
-              Passport Specs
+              Passport
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.segmentBtn,
+              activeSegment === 'HISTORY' && [styles.segmentBtnActive, { backgroundColor: colors.card }],
+            ]}
+            onPress={() => setActiveSegment('HISTORY')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.segmentText,
+                { color: activeSegment === 'HISTORY' ? colors.primary : colors.textSecondary },
+              ]}
+            >
+              History
             </Text>
           </TouchableOpacity>
 
@@ -175,7 +295,7 @@ export default function BatteryScreen() {
                 { color: activeSegment === 'ALERTS' ? colors.primary : colors.textSecondary },
               ]}
             >
-              Safety Alerts {alerts.length > 0 ? `(${alerts.length})` : ''}
+              Alerts {combinedAlerts.length > 0 ? `(${combinedAlerts.length})` : ''}
             </Text>
           </TouchableOpacity>
         </View>
@@ -185,18 +305,30 @@ export default function BatteryScreen() {
           <View>
             <View style={styles.sectionTitleRow}>
               <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-                RECENT BMS RECORDS ({telemetry.length})
+                BMS TELEMETRY TICKS ({combinedTelemetry.length})
               </Text>
               <View style={styles.liveTag}>
-                <View style={[styles.liveDot, { backgroundColor: colors.primary }]} />
-                <Text style={[styles.liveTagText, { color: colors.primary }]}>STREAMING</Text>
+                <View
+                  style={[
+                    styles.liveDot,
+                    { backgroundColor: isWsConnected ? colors.primary : colors.textMuted },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.liveTagText,
+                    { color: isWsConnected ? colors.primary : colors.textSecondary },
+                  ]}
+                >
+                  {isWsConnected ? 'WEBSOCKET' : 'REST'}
+                </Text>
               </View>
             </View>
 
-            {telemetryLoading ? (
+            {telemetryLoading && !liveTelemetry ? (
               <SkeletonLoader height={70} borderRadiusValue={borderRadius.md} />
-            ) : telemetry.length > 0 ? (
-              telemetry.slice(0, 10).map((record) => {
+            ) : combinedTelemetry.length > 0 ? (
+              combinedTelemetry.slice(0, 10).map((record) => {
                 const isDischarging = record.current < 0;
                 return (
                   <View
@@ -225,7 +357,7 @@ export default function BatteryScreen() {
                           {formatTime(record.recorded_at)}
                         </Text>
                         <Text style={[styles.telemMode, { color: colors.textSecondary }]}>
-                          {record.is_charging ? 'Station Charging' : isDischarging ? 'Vehicle Discharge' : 'Idle Rack'}
+                          {record.is_charging ? 'Station Charging' : isDischarging ? 'Vehicle Discharge' : 'Idle Pack'}
                         </Text>
                       </View>
                     </View>
@@ -238,7 +370,12 @@ export default function BatteryScreen() {
                         <Text style={[styles.telemSub, { color: colors.textMuted }]}>SOC</Text>
                       </View>
                       <View style={styles.telemStatCol}>
-                        <Text style={[styles.telemVal, { color: colors.text }]}>
+                        <Text
+                          style={[
+                            styles.telemVal,
+                            { color: record.temperature >= 45 ? colors.danger : colors.text },
+                          ]}
+                        >
                           {record.temperature.toFixed(1)}°C
                         </Text>
                         <Text style={[styles.telemSub, { color: colors.textMuted }]}>TEMP</Text>
@@ -254,13 +391,15 @@ export default function BatteryScreen() {
                 );
               })
             ) : (
-              <View style={[styles.emptyBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Ionicons name="pulse-outline" size={28} color={colors.textMuted} />
-                <Text style={[styles.emptyTitle, { color: colors.text }]}>No Telemetry Stream</Text>
-                <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
-                  {battery ? 'Waiting for telemetry tick from simulator...' : 'Swap a battery to view live sensor telemetry.'}
-                </Text>
-              </View>
+              <EmptyState
+                icon="pulse-outline"
+                title="No Telemetry Stream"
+                description={
+                  battery
+                    ? 'Awaiting telemetry packet from vehicle BMS or station rack...'
+                    : 'Swap a battery at any station to initiate live BMS telemetry.'
+                }
+              />
             )}
           </View>
         )}
@@ -270,7 +409,7 @@ export default function BatteryScreen() {
           <View>
             <View style={styles.sectionTitleRow}>
               <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-                BATTERY PASSPORT (DPP SPECIFICATIONS)
+                DIGITAL PRODUCT PASSPORT (DPP SPECIFICATIONS)
               </Text>
             </View>
 
@@ -339,18 +478,76 @@ export default function BatteryScreen() {
                 </View>
               </View>
             ) : (
-              <View style={[styles.emptyBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Ionicons name="document-text-outline" size={28} color={colors.textMuted} />
-                <Text style={[styles.emptyTitle, { color: colors.text }]}>No Passport Loaded</Text>
-                <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
-                  Passport data will display here when a battery is installed.
-                </Text>
-              </View>
+              <EmptyState
+                icon="document-text-outline"
+                title="No Passport Loaded"
+                description="Digital Product Passport specifications will display here when a battery is installed."
+              />
             )}
           </View>
         )}
 
-        {/* ── Segment 3: Safety Alerts Feed ──────────────────────────────────── */}
+        {/* ── Segment 3: Battery History ──────────────────────────────────────── */}
+        {activeSegment === 'HISTORY' && (
+          <View>
+            <View style={styles.sectionTitleRow}>
+              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                SWAP & CYCLE HISTORY ({swapHistory.length})
+              </Text>
+            </View>
+
+            {historyLoading ? (
+              <SkeletonLoader height={80} borderRadiusValue={borderRadius.md} />
+            ) : swapHistory.length > 0 ? (
+              swapHistory.map((item) => (
+                <View
+                  key={item.id}
+                  style={[styles.historyCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+                >
+                  <View style={styles.historyTop}>
+                    <View style={styles.historyIconBox}>
+                      <Ionicons name="repeat" size={16} color={colors.primary} />
+                    </View>
+                    <View style={{ flex: 1, marginLeft: spacing.sm }}>
+                      <Text style={[styles.historyTitle, { color: colors.text }]}>
+                        {item.station_name || `Station #${item.station_id}`}
+                      </Text>
+                      <Text style={[styles.historyDate, { color: colors.textSecondary }]}>
+                        {formatDate(item.swap_started_at)}
+                      </Text>
+                    </View>
+                    <StatusBadge status="COMPLETED" size="sm" />
+                  </View>
+
+                  <View style={[styles.historyDivider, { backgroundColor: colors.borderSubtle }]} />
+
+                  <View style={styles.historyBottom}>
+                    <View>
+                      <Text style={[styles.historyStatLabel, { color: colors.textMuted }]}>BATTERY GIVEN</Text>
+                      <Text style={[styles.historyStatValue, { color: colors.primary }]}>
+                        {item.battery_given_soc !== null ? `${item.battery_given_soc.toFixed(0)}% SOC` : 'Swapped'}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={[styles.historyStatLabel, { color: colors.textMuted }]}>CHARGE</Text>
+                      <Text style={[styles.historyStatValue, { color: colors.text }]}>
+                        ₹{item.amount_charged.toFixed(0)}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              ))
+            ) : (
+              <EmptyState
+                icon="time-outline"
+                title="No History Recorded"
+                description="Past battery swap cycles and health logs will appear here."
+              />
+            )}
+          </View>
+        )}
+
+        {/* ── Segment 4: Safety Alerts Feed ──────────────────────────────────── */}
         {activeSegment === 'ALERTS' && (
           <View>
             <View style={styles.sectionTitleRow}>
@@ -359,10 +556,10 @@ export default function BatteryScreen() {
               </Text>
             </View>
 
-            {alertsLoading ? (
+            {alertsLoading && combinedAlerts.length === 0 ? (
               <SkeletonLoader height={60} borderRadiusValue={borderRadius.md} />
-            ) : alerts.length > 0 ? (
-              alerts.map((alert) => (
+            ) : combinedAlerts.length > 0 ? (
+              combinedAlerts.map((alert) => (
                 <View
                   key={alert.id}
                   style={[
@@ -386,7 +583,7 @@ export default function BatteryScreen() {
                   <Text style={[styles.alertMessage, { color: colors.text }]}>{alert.message}</Text>
                   {alert.triggered_value !== null && alert.threshold_value !== null && (
                     <Text style={[styles.alertValues, { color: colors.textSecondary }]}>
-                      Triggered: {alert.triggered_value} • Threshold: {alert.threshold_value}
+                      Triggered: {alert.triggered_value} • Safe Threshold: {alert.threshold_value}
                     </Text>
                   )}
                 </View>
@@ -398,7 +595,7 @@ export default function BatteryScreen() {
                 </View>
                 <Text style={[styles.safetyNormalTitle, { color: colors.text }]}>All Systems Normal</Text>
                 <Text style={[styles.safetyNormalSub, { color: colors.textSecondary }]}>
-                  Layer 5 safety monitoring active. Operating temperatures and voltages are within safe operational limits.
+                  Layer 5 safety monitoring active. Operating temperatures, currents and voltages are strictly within safe operational limits.
                 </Text>
               </View>
             )}
@@ -432,6 +629,37 @@ const styles = StyleSheet.create({
     paddingTop: 0,
     paddingBottom: spacing.xxxl + 20,
   },
+  streamStatusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: spacing.sm + 2,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    marginBottom: spacing.md,
+  },
+  bannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  streamDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  streamTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  streamSubtitle: {
+    fontSize: 11,
+    marginTop: 1,
+  },
+  bannerRight: {
+    paddingRight: 4,
+  },
   segmentContainer: {
     flexDirection: 'row',
     borderRadius: borderRadius.md,
@@ -453,7 +681,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   segmentText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
   sectionTitleRow: {
@@ -552,6 +780,50 @@ const styles = StyleSheet.create({
   passportDivider: {
     height: 1,
   },
+  historyCard: {
+    borderRadius: borderRadius.md,
+    padding: spacing.md,
+    borderWidth: 1,
+    marginBottom: spacing.sm,
+  },
+  historyTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  historyIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  historyTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  historyDate: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  historyDivider: {
+    height: 1,
+    marginVertical: spacing.sm,
+  },
+  historyBottom: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  historyStatLabel: {
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  historyStatValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 1,
+  },
   alertCard: {
     borderRadius: borderRadius.md,
     padding: spacing.md,
@@ -601,22 +873,5 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
     paddingHorizontal: spacing.md,
-  },
-  emptyBox: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.xl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    gap: 4,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginTop: spacing.xs,
-  },
-  emptySub: {
-    fontSize: 12,
-    textAlign: 'center',
   },
 });

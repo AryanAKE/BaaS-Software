@@ -1,6 +1,6 @@
 /**
  * BaaS Customer Mobile — Activity Tab
- * Unified timeline for Reservations, Completed Battery Swaps, and Transactions.
+ * Unified timeline for Reservations (Upcoming & History with Cancellation), Completed Battery Swaps, and Transactions.
  * Modern Organic EV design (AMOLED Pure Black & Clean Light Mode).
  */
 import React, { useState } from 'react';
@@ -11,20 +11,28 @@ import {
   ScrollView,
   RefreshControl,
   TouchableOpacity,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 
 import { useTheme } from '../../src/context/ThemeContext';
 import { reservationApi, subscriptionApi } from '../../src/services/api';
+import { ReservationCard } from '../../src/components/ReservationCard';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { SkeletonLoader } from '../../src/components/SkeletonLoader';
+import { EmptyState } from '../../src/components/EmptyState';
 import { spacing, borderRadius } from '../../src/constants/theme';
 
 export default function ActivityScreen() {
+  const router = useRouter();
   const { colors } = useTheme();
+  const queryClient = useQueryClient();
+
   const [activeTab, setActiveTab] = useState<'RESERVATIONS' | 'SWAPS' | 'TRANSACTIONS'>('RESERVATIONS');
+  const [cancellingId, setCancellingId] = useState<number | null>(null);
 
   // 1. Customer Reservations
   const {
@@ -49,7 +57,7 @@ export default function ActivityScreen() {
     staleTime: 20000,
   });
 
-  // 3. Transactions
+  // 3. Transactions & Invoices
   const {
     data: transactions = [],
     isLoading: txLoading,
@@ -63,6 +71,35 @@ export default function ActivityScreen() {
   const onRefresh = async () => {
     await Promise.allSettled([refetchRes(), refetchSwaps(), refetchTx()]);
   };
+
+  const handleCancelReservation = async (reservationId: number) => {
+    try {
+      setCancellingId(reservationId);
+      await reservationApi.cancelReservation(reservationId);
+
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: ['myReservationsActivity'] }),
+        queryClient.invalidateQueries({ queryKey: ['myReservations'] }),
+        queryClient.invalidateQueries({ queryKey: ['stationsList'] }),
+        queryClient.invalidateQueries({ queryKey: ['stationAvailability'] }),
+      ]);
+
+      Alert.alert('Reservation Cancelled', 'Your slot reservation has been cancelled and the slot released.');
+    } catch (err: any) {
+      const msg = err.response?.data?.detail || err.message || 'Could not cancel reservation.';
+      Alert.alert('Cancellation Failed', msg);
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  // Split reservations into active/upcoming vs past history
+  const upcomingReservations = reservations.filter(
+    (r) => r.status === 'CONFIRMED' || r.status === 'PENDING'
+  );
+  const pastReservations = reservations.filter(
+    (r) => r.status !== 'CONFIRMED' && r.status !== 'PENDING'
+  );
 
   const formatDateTime = (dateStr?: string) => {
     if (!dateStr) return 'N/A';
@@ -158,69 +195,67 @@ export default function ActivityScreen() {
           />
         }
       >
-        {/* ── Tab 1: Reservations ────────────────────────────────────────────── */}
+        {/* ── Tab 1: Reservations (Upcoming & History) ───────────────────────── */}
         {activeTab === 'RESERVATIONS' && (
           <View>
             {resLoading ? (
               <View>
-                <SkeletonLoader height={90} borderRadiusValue={borderRadius.md} style={{ marginBottom: 10 }} />
-                <SkeletonLoader height={90} borderRadiusValue={borderRadius.md} />
+                <SkeletonLoader height={110} borderRadiusValue={borderRadius.md} style={{ marginBottom: 10 }} />
+                <SkeletonLoader height={110} borderRadiusValue={borderRadius.md} />
               </View>
             ) : reservations.length > 0 ? (
-              reservations.map((res) => (
-                <View
-                  key={res.id}
-                  style={[styles.itemCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-                >
-                  <View style={styles.cardTopRow}>
-                    <View style={styles.cardTitleArea}>
-                      <Text style={[styles.cardTitle, { color: colors.text }]}>
-                        {res.station_name || `Station #${res.station_id}`}
-                      </Text>
-                      <Text style={[styles.cardSub, { color: colors.textSecondary }]}>
-                        {res.vehicle_make ? `${res.vehicle_make} ${res.vehicle_model || ''}` : 'EV Reservation'} • {res.vehicle_license_plate || ''}
-                      </Text>
-                    </View>
-                    <StatusBadge status={res.status} size="sm" />
+              <View>
+                {/* Upcoming / Active Section */}
+                {upcomingReservations.length > 0 && (
+                  <View style={{ marginBottom: spacing.lg }}>
+                    <Text style={[styles.sectionSubtitle, { color: colors.primary }]}>
+                      ACTIVE & UPCOMING BOOKINGS ({upcomingReservations.length})
+                    </Text>
+                    {upcomingReservations.map((res) => (
+                      <ReservationCard
+                        key={res.id}
+                        reservation={res}
+                        onCancel={handleCancelReservation}
+                        isCancelling={cancellingId === res.id}
+                      />
+                    ))}
                   </View>
+                )}
 
-                  <View style={[styles.cardDivider, { backgroundColor: colors.borderSubtle }]} />
-
-                  <View style={styles.cardBottomRow}>
-                    <View style={styles.infoCol}>
-                      <Text style={[styles.infoLabel, { color: colors.textMuted }]}>SCHEDULED</Text>
-                      <Text style={[styles.infoVal, { color: colors.text }]}>
-                        {formatDateTime(res.scheduled_time)}
-                      </Text>
-                    </View>
-                    <View style={[styles.infoCol, { alignItems: 'flex-end' }]}>
-                      <Text style={[styles.infoLabel, { color: colors.textMuted }]}>AMOUNT</Text>
-                      <Text style={[styles.infoVal, { color: colors.primary }]}>
-                        ₹{res.price_amount.toFixed(0)}
-                      </Text>
-                    </View>
+                {/* Past / History Section */}
+                {pastReservations.length > 0 && (
+                  <View>
+                    <Text style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
+                      PAST RESERVATION HISTORY ({pastReservations.length})
+                    </Text>
+                    {pastReservations.map((res) => (
+                      <ReservationCard
+                        key={res.id}
+                        reservation={res}
+                      />
+                    ))}
                   </View>
-                </View>
-              ))
-            ) : (
-              <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Ionicons name="calendar-outline" size={32} color={colors.textMuted} />
-                <Text style={[styles.emptyTitle, { color: colors.text }]}>No Reservations</Text>
-                <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
-                  Your scheduled swap reservations will appear here.
-                </Text>
+                )}
               </View>
+            ) : (
+              <EmptyState
+                icon="calendar-outline"
+                title="No Reservations Found"
+                description="You have no upcoming or past swap reservations. Reserve a slot at any station to avoid wait times."
+                actionTitle="Find Stations"
+                onActionPress={() => router.push('/(tabs)/stations')}
+              />
             )}
           </View>
         )}
 
-        {/* ── Tab 2: Swap History ────────────────────────────────────────────── */}
+        {/* ── Tab 2: Completed Swap History ──────────────────────────────────── */}
         {activeTab === 'SWAPS' && (
           <View>
             {swapsLoading ? (
               <View>
-                <SkeletonLoader height={85} borderRadiusValue={borderRadius.md} style={{ marginBottom: 10 }} />
-                <SkeletonLoader height={85} borderRadiusValue={borderRadius.md} />
+                <SkeletonLoader height={90} borderRadiusValue={borderRadius.md} style={{ marginBottom: 10 }} />
+                <SkeletonLoader height={90} borderRadiusValue={borderRadius.md} />
               </View>
             ) : swaps.length > 0 ? (
               swaps.map((sw) => (
@@ -234,7 +269,7 @@ export default function ActivityScreen() {
                         Battery Swap #{sw.id}
                       </Text>
                       <Text style={[styles.cardSub, { color: colors.textSecondary }]}>
-                        Station #{sw.station_id} • {formatDateTime(sw.swap_started_at)}
+                        {sw.station_name || `Station #${sw.station_id}`} • {formatDateTime(sw.swap_started_at)}
                       </Text>
                     </View>
                     <StatusBadge status="COMPLETED" size="sm" />
@@ -249,8 +284,14 @@ export default function ActivityScreen() {
                         {sw.battery_given_soc !== null ? `${sw.battery_given_soc.toFixed(0)}% SOC` : 'Swapped'}
                       </Text>
                     </View>
+                    <View style={styles.infoCol}>
+                      <Text style={[styles.infoLabel, { color: colors.textMuted }]}>HEALTH (SOH)</Text>
+                      <Text style={[styles.infoVal, { color: colors.text }]}>
+                        {sw.battery_given_soh !== null ? `${sw.battery_given_soh.toFixed(1)}%` : 'Optimal'}
+                      </Text>
+                    </View>
                     <View style={[styles.infoCol, { alignItems: 'flex-end' }]}>
-                      <Text style={[styles.infoLabel, { color: colors.textMuted }]}>CHARGE</Text>
+                      <Text style={[styles.infoLabel, { color: colors.textMuted }]}>AMOUNT</Text>
                       <Text style={[styles.infoVal, { color: colors.text }]}>
                         ₹{sw.amount_charged.toFixed(0)}
                       </Text>
@@ -259,23 +300,23 @@ export default function ActivityScreen() {
                 </View>
               ))
             ) : (
-              <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Ionicons name="repeat-outline" size={32} color={colors.textMuted} />
-                <Text style={[styles.emptyTitle, { color: colors.text }]}>No Swaps Recorded</Text>
-                <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
-                  Your completed physical battery swaps will be logged here with SOC and health records.
-                </Text>
-              </View>
+              <EmptyState
+                icon="repeat-outline"
+                title="No Swaps Recorded"
+                description="Your completed physical battery swaps will be logged here with returned/given SOC records."
+                actionTitle="Explore Stations"
+                onActionPress={() => router.push('/(tabs)/stations')}
+              />
             )}
           </View>
         )}
 
-        {/* ── Tab 3: Transactions ────────────────────────────────────────────── */}
+        {/* ── Tab 3: Transactions & Invoices ─────────────────────────────────── */}
         {activeTab === 'TRANSACTIONS' && (
           <View>
             {txLoading ? (
               <View>
-                <SkeletonLoader height={75} borderRadiusValue={borderRadius.md} />
+                <SkeletonLoader height={80} borderRadiusValue={borderRadius.md} />
               </View>
             ) : transactions.length > 0 ? (
               transactions.map((tx) => (
@@ -314,13 +355,11 @@ export default function ActivityScreen() {
                 </View>
               ))
             ) : (
-              <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Ionicons name="card-outline" size={32} color={colors.textMuted} />
-                <Text style={[styles.emptyTitle, { color: colors.text }]}>No Billing Statements</Text>
-                <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
-                  Payment transactions and subscription invoice history will show up here.
-                </Text>
-              </View>
+              <EmptyState
+                icon="receipt-outline"
+                title="No Billing Statements"
+                description="Payment transactions, invoices, and subscription renewals will appear here."
+              />
             )}
           </View>
         )}
@@ -376,6 +415,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xxxl + 20,
   },
+  sectionSubtitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    marginBottom: spacing.sm,
+  },
   itemCard: {
     borderRadius: borderRadius.lg,
     padding: spacing.md,
@@ -423,25 +468,5 @@ const styles = StyleSheet.create({
   },
   infoValMono: {
     fontSize: 11,
-  },
-  emptyCard: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.xxl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    marginVertical: spacing.xl,
-    gap: spacing.xs,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginTop: spacing.xs,
-  },
-  emptySubtitle: {
-    fontSize: 12,
-    textAlign: 'center',
-    paddingHorizontal: spacing.md,
-    lineHeight: 17,
   },
 });
