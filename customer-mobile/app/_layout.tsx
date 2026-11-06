@@ -1,6 +1,6 @@
 /**
  * BaaS Customer Mobile — Root Application Layout
- * Sets up TanStack Query Client, Auth Provider, Safe Area, and Auth-Gated Navigation.
+ * Sets up Theme Provider, TanStack Query, Auth Provider, and Route Guard.
  */
 import React, { useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet, Text } from 'react-native';
@@ -10,8 +10,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 
+import { ThemeProvider, useTheme } from '../src/context/ThemeContext';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
-import { colors } from '../src/constants/theme';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,6 +24,7 @@ const queryClient = new QueryClient({
 
 function RouteGuard() {
   const { isAuthenticated, isLoading } = useAuth();
+  const { colors, isDark } = useTheme();
   const segments = useSegments();
   const router = useRouter();
 
@@ -33,22 +34,23 @@ function RouteGuard() {
     const inAuthGroup = segments[0] === '(auth)';
 
     if (!isAuthenticated && !inAuthGroup) {
-      // Redirect unauthenticated customer to login
       router.replace('/(auth)/login');
     } else if (isAuthenticated && inAuthGroup) {
-      // Redirect authenticated customer to home dashboard
       router.replace('/(tabs)');
     }
   }, [isAuthenticated, isLoading, segments, router]);
 
   if (isLoading) {
     return (
-      <View style={styles.splashContainer}>
-        <View style={styles.logoBadge}>
-          <Ionicons name="flash" size={44} color={colors.primary} />
+      <View style={[styles.splashContainer, { backgroundColor: colors.background }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <View style={[styles.logoBadge, { backgroundColor: colors.card, borderColor: colors.primary }]}>
+          <Ionicons name="leaf" size={40} color={colors.primary} />
         </View>
-        <Text style={styles.splashTitle}>BaaS PLATFORM</Text>
-        <Text style={styles.splashSubtitle}>Battery-as-a-Service Management</Text>
+        <Text style={[styles.splashTitle, { color: colors.text }]}>BaaS EV</Text>
+        <Text style={[styles.splashSubtitle, { color: colors.textSecondary }]}>
+          Clean Energy • Battery Network
+        </Text>
         <ActivityIndicator
           size="small"
           color={colors.primary}
@@ -59,16 +61,19 @@ function RouteGuard() {
   }
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: colors.background },
-        animation: 'fade',
-      }}
-    >
-      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-    </Stack>
+    <>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.background },
+          animation: 'fade',
+        }}
+      >
+        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      </Stack>
+    </>
   );
 }
 
@@ -76,10 +81,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <StatusBar style="light" />
-          <RouteGuard />
-        </AuthProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <RouteGuard />
+          </AuthProvider>
+        </ThemeProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );
@@ -88,40 +94,30 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   splashContainer: {
     flex: 1,
-    backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
   logoBadge: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    backgroundColor: colors.surfaceCard,
-    borderWidth: 2,
-    borderColor: colors.primary,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    elevation: 8,
-    marginBottom: 20,
+    marginBottom: 16,
   },
   splashTitle: {
     fontSize: 24,
     fontWeight: '800',
-    color: colors.text,
-    letterSpacing: 2,
+    letterSpacing: 1.5,
   },
   splashSubtitle: {
     fontSize: 13,
-    color: colors.textSecondary,
-    marginTop: 6,
-    letterSpacing: 0.5,
+    marginTop: 4,
+    letterSpacing: 0.3,
   },
   splashSpinner: {
-    marginTop: 32,
+    marginTop: 28,
   },
 });

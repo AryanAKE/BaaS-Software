@@ -1,6 +1,6 @@
 /**
- * BaaS Customer Mobile — Reusable Form Input Component
- * Includes leading icon, password toggle visibility, validation error, and dark navy styling.
+ * BaaS Customer Mobile — Form Input Component
+ * Clean, iOS-styled organic input with dynamic theme support.
  */
 import React, { useState } from 'react';
 import {
@@ -13,7 +13,8 @@ import {
   ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, borderRadius, spacing } from '../constants/theme';
+import { useTheme } from '../context/ThemeContext';
+import { borderRadius, spacing } from '../constants/theme';
 
 interface InputProps extends TextInputProps {
   label: string;
@@ -31,18 +32,25 @@ export const Input: React.FC<InputProps> = ({
   containerStyle,
   ...props
 }) => {
+  const { colors } = useTheme();
   const [isFocused, setIsFocused] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   return (
     <View style={[styles.container, containerStyle]}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text>
 
       <View
         style={[
           styles.inputWrapper,
-          isFocused && styles.inputWrapperFocused,
-          !!error && styles.inputWrapperError,
+          {
+            backgroundColor: colors.surface,
+            borderColor: error
+              ? colors.danger
+              : isFocused
+              ? colors.primary
+              : colors.border,
+          },
         ]}
       >
         {leftIcon && (
@@ -55,7 +63,7 @@ export const Input: React.FC<InputProps> = ({
         )}
 
         <TextInput
-          style={styles.textInput}
+          style={[styles.textInput, { color: colors.text }]}
           placeholderTextColor={colors.textMuted}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
@@ -79,7 +87,9 @@ export const Input: React.FC<InputProps> = ({
         )}
       </View>
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? (
+        <Text style={[styles.errorText, { color: colors.danger }]}>{error}</Text>
+      ) : null}
     </View>
   );
 };
@@ -89,32 +99,19 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   label: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
-    color: colors.textSecondary,
     marginBottom: spacing.xs + 2,
-    letterSpacing: 0.3,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
-    borderColor: colors.border,
+    borderWidth: 1,
     borderRadius: borderRadius.md,
     paddingHorizontal: spacing.md,
-    height: 50,
-  },
-  inputWrapperFocused: {
-    borderColor: colors.primary,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  inputWrapperError: {
-    borderColor: colors.danger,
+    height: 48,
   },
   leftIcon: {
     marginRight: spacing.sm,
@@ -124,12 +121,10 @@ const styles = StyleSheet.create({
   },
   textInput: {
     flex: 1,
-    color: colors.text,
     fontSize: 15,
     height: '100%',
   },
   errorText: {
-    color: colors.danger,
     fontSize: 12,
     marginTop: spacing.xs,
     marginLeft: 2,

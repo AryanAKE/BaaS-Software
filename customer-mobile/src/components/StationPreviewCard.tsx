@@ -1,10 +1,12 @@
 /**
  * BaaS Customer Mobile — Station Preview Card Component
+ * Modern Organic EV styling with live availability pills.
  */
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, borderRadius, spacing } from '../constants/theme';
+import { useTheme } from '../context/ThemeContext';
+import { borderRadius, spacing } from '../constants/theme';
 import { StatusBadge } from './StatusBadge';
 import { Station } from '../types/api';
 
@@ -17,18 +19,25 @@ export const StationPreviewCard: React.FC<StationPreviewCardProps> = ({
   station,
   onPress,
 }) => {
+  const { colors } = useTheme();
+
   return (
-    <TouchableOpacity
-      activeOpacity={0.8}
+    <Pressable
       onPress={onPress}
-      style={styles.card}
+      style={({ pressed }) => [
+        styles.card,
+        {
+          backgroundColor: pressed ? colors.cardPressed : colors.card,
+          borderColor: colors.border,
+        },
+      ]}
     >
       <View style={styles.topRow}>
         <View style={styles.nameGroup}>
-          <Text style={styles.stationName} numberOfLines={1}>
+          <Text style={[styles.stationName, { color: colors.text }]} numberOfLines={1}>
             {station.name}
           </Text>
-          <Text style={styles.address} numberOfLines={1}>
+          <Text style={[styles.address, { color: colors.textSecondary }]} numberOfLines={1}>
             <Ionicons name="location-outline" size={12} color={colors.textSecondary} />{' '}
             {station.address}, {station.city}
           </Text>
@@ -37,39 +46,37 @@ export const StationPreviewCard: React.FC<StationPreviewCardProps> = ({
       </View>
 
       <View style={styles.statsRow}>
-        <View style={styles.statPill}>
-          <Ionicons name="battery-charging" size={14} color={colors.accent} />
-          <Text style={styles.statPillText}>
-            <Text style={styles.statPillBold}>{station.available_batteries}</Text> Ready
+        <View style={[styles.statPill, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+          <Ionicons name="flash" size={13} color={colors.primary} />
+          <Text style={[styles.statPillText, { color: colors.textSecondary }]}>
+            <Text style={[styles.statPillBold, { color: colors.primary }]}>{station.available_batteries}</Text> Ready
           </Text>
         </View>
 
-        <View style={styles.statPill}>
-          <Ionicons name="sync-outline" size={14} color={colors.primary} />
-          <Text style={styles.statPillText}>
-            <Text style={styles.statPillBold}>{station.charging_batteries}</Text> Charging
+        <View style={[styles.statPill, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+          <Ionicons name="sync-outline" size={13} color={colors.info} />
+          <Text style={[styles.statPillText, { color: colors.textSecondary }]}>
+            <Text style={[styles.statPillBold, { color: colors.text }]}>{station.charging_batteries}</Text> Charging
           </Text>
         </View>
 
-        <View style={styles.statPill}>
-          <Ionicons name="grid-outline" size={14} color={colors.textSecondary} />
-          <Text style={styles.statPillText}>
-            <Text style={styles.statPillBold}>{station.total_slots}</Text> Slots
+        <View style={[styles.statPill, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+          <Ionicons name="grid-outline" size={13} color={colors.textMuted} />
+          <Text style={[styles.statPillText, { color: colors.textSecondary }]}>
+            <Text style={[styles.statPillBold, { color: colors.text }]}>{station.total_slots}</Text> Slots
           </Text>
         </View>
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
 };
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surfaceCard,
     borderRadius: borderRadius.md,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm + 2,
   },
   topRow: {
     flexDirection: 'row',
@@ -84,12 +91,10 @@ const styles = StyleSheet.create({
   stationName: {
     fontSize: 15,
     fontWeight: '700',
-    color: colors.text,
     marginBottom: 2,
   },
   address: {
     fontSize: 12,
-    color: colors.textSecondary,
   },
   statsRow: {
     flexDirection: 'row',
@@ -99,20 +104,16 @@ const styles = StyleSheet.create({
   statPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
     borderRadius: borderRadius.sm,
     borderWidth: 1,
-    borderColor: colors.border,
+    gap: 4,
   },
   statPillText: {
     fontSize: 11,
-    color: colors.textSecondary,
-    marginLeft: 4,
   },
   statPillBold: {
     fontWeight: '700',
-    color: colors.text,
   },
 });

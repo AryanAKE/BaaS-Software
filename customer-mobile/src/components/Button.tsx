@@ -1,17 +1,23 @@
 /**
- * BaaS Customer Mobile — Reusable Button Component
+ * BaaS Customer Mobile — iOS-Inspired Organic EV Button
+ * Features:
+ * - Spring-like press scaling interaction (haptic feel)
+ * - Dynamic theme awareness (Light & Dark AMOLED)
+ * - Loading indicator and disabled states
  */
-import React from 'react';
+import React, { useRef } from 'react';
 import {
-  TouchableOpacity,
   Text,
   StyleSheet,
   ActivityIndicator,
   ViewStyle,
   TextStyle,
   View,
+  Pressable,
+  Animated,
 } from 'react-native';
-import { colors, borderRadius, spacing } from '../constants/theme';
+import { useTheme } from '../context/ThemeContext';
+import { borderRadius, spacing } from '../constants/theme';
 
 interface ButtonProps {
   title: string;
@@ -36,43 +42,127 @@ export const Button: React.FC<ButtonProps> = ({
   style,
   textStyle,
 }) => {
+  const { colors } = useTheme();
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = () => {
+    Animated.spring(scaleAnim, {
+      toValue: 0.97,
+      useNativeDriver: true,
+      speed: 30,
+      bounciness: 4,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(scaleAnim, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 25,
+      bounciness: 6,
+    }).start();
+  };
+
+  const getVariantStyles = (): { container: ViewStyle; text: TextStyle } => {
+    switch (variant) {
+      case 'primary':
+        return {
+          container: {
+            backgroundColor: colors.primary,
+          },
+          text: {
+            color: colors.primaryForeground,
+            fontWeight: '700',
+          },
+        };
+      case 'secondary':
+        return {
+          container: {
+            backgroundColor: colors.cardElevated,
+            borderWidth: 1,
+            borderColor: colors.border,
+          },
+          text: {
+            color: colors.text,
+            fontWeight: '600',
+          },
+        };
+      case 'outline':
+        return {
+          container: {
+            backgroundColor: 'transparent',
+            borderWidth: 1.5,
+            borderColor: colors.border,
+          },
+          text: {
+            color: colors.text,
+            fontWeight: '600',
+          },
+        };
+      case 'ghost':
+        return {
+          container: {
+            backgroundColor: 'transparent',
+          },
+          text: {
+            color: colors.primary,
+            fontWeight: '600',
+          },
+        };
+      case 'danger':
+        return {
+          container: {
+            backgroundColor: colors.danger,
+          },
+          text: {
+            color: '#FFFFFF',
+            fontWeight: '600',
+          },
+        };
+    }
+  };
+
+  const variantStyle = getVariantStyles();
   const isInteractive = !loading && !disabled;
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.8}
-      onPress={isInteractive ? onPress : undefined}
-      disabled={!isInteractive}
-      style={[
-        styles.base,
-        styles[variant],
-        styles[`size_${size}`],
-        disabled && styles.disabled,
-        style,
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator
-          size="small"
-          color={variant === 'primary' ? colors.textInverse : colors.primary}
-        />
-      ) : (
-        <View style={styles.content}>
-          {icon && <View style={styles.iconContainer}>{icon}</View>}
-          <Text
-            style={[
-              styles.textBase,
-              styles[`text_${variant}`],
-              styles[`textSize_${size}`],
-              disabled && styles.textDisabled,
-              textStyle,
-            ]}
-          >
-            {title}
-          </Text>
-        </View>
-      )}
-    </TouchableOpacity>
+    <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
+      <Pressable
+        onPress={isInteractive ? onPress : undefined}
+        onPressIn={isInteractive ? handlePressIn : undefined}
+        onPressOut={isInteractive ? handlePressOut : undefined}
+        disabled={!isInteractive}
+        style={[
+          styles.base,
+          styles[`size_${size}`],
+          variantStyle.container,
+          disabled && styles.disabled,
+          style,
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator
+            size="small"
+            color={variant === 'primary' ? colors.primaryForeground : colors.primary}
+          />
+        ) : (
+          <View style={styles.content}>
+            {icon && <View style={styles.iconContainer}>{icon}</View>}
+            <Text
+              style={[
+                styles.textBase,
+                variantStyle.text,
+                styles[`textSize_${size}`],
+                disabled && { color: colors.textMuted },
+                textStyle,
+              ]}
+            >
+              {title}
+            </Text>
+          </View>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 };
 
@@ -91,37 +181,11 @@ const styles = StyleSheet.create({
   iconContainer: {
     marginRight: spacing.sm,
   },
-  // Variants
-  primary: {
-    backgroundColor: colors.primary,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  secondary: {
-    backgroundColor: colors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  outline: {
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: colors.primary,
-  },
-  ghost: {
-    backgroundColor: 'transparent',
-  },
-  danger: {
-    backgroundColor: colors.danger,
-  },
   disabled: {
-    opacity: 0.5,
+    opacity: 0.45,
   },
-  // Sizes
   size_sm: {
-    paddingVertical: spacing.xs + 2,
+    paddingVertical: spacing.xs + 3,
     paddingHorizontal: spacing.md,
   },
   size_md: {
@@ -132,27 +196,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg - 2,
     paddingHorizontal: spacing.xl,
   },
-  // Text Styles
   textBase: {
-    fontWeight: '600',
-  },
-  text_primary: {
-    color: colors.textInverse,
-  },
-  text_secondary: {
-    color: colors.text,
-  },
-  text_outline: {
-    color: colors.primary,
-  },
-  text_ghost: {
-    color: colors.primaryLight,
-  },
-  text_danger: {
-    color: colors.text,
-  },
-  textDisabled: {
-    color: colors.textMuted,
+    fontSize: 15,
   },
   textSize_sm: {
     fontSize: 13,
@@ -162,6 +207,5 @@ const styles = StyleSheet.create({
   },
   textSize_lg: {
     fontSize: 16,
-    fontWeight: '700',
   },
 });

@@ -4,7 +4,7 @@
  * - Dynamic base URL resolution (LAN IP / Config)
  * - Automatic Bearer token injection
  * - Transparent 401 token refresh rotation
- * - Clean typed API service methods
+ * - Clean typed API service methods for all 5 tabs
  */
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { getApiBaseUrl } from '../constants/config';
@@ -20,10 +20,16 @@ import {
   LoginPayload,
   RegisterPayload,
   BatteryPassport,
+  TelemetryRecord,
+  SafetyAlert,
   Subscription,
+  Plan,
+  Transaction,
   Station,
+  StationAvailability,
   Reservation,
   SwapHistory,
+  Vehicle,
 } from '../types/api';
 
 // Create base axios instance
@@ -45,12 +51,10 @@ export function setAuthExpiredHandler(handler: () => void) {
 // ── Request Interceptor: Attach dynamic Base URL & Bearer Token ──────────────
 apiClient.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
-    // Dynamically resolve base URL if not already an absolute URL
     if (!config.baseURL) {
       config.baseURL = await getApiBaseUrl();
     }
 
-    // Attach JWT access token if available
     const token = await getAccessToken();
     if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -86,7 +90,6 @@ apiClient.interceptors.response.use(
       _retry?: boolean;
     };
 
-    // If 401 and not already retried
     if (
       error.response?.status === 401 &&
       originalRequest &&
@@ -180,6 +183,11 @@ export const customerApi = {
     const res = await apiClient.get<User>('/api/v1/customers/me');
     return res.data;
   },
+
+  listVehicles: async (): Promise<Vehicle[]> => {
+    const res = await apiClient.get<Vehicle[]>('/api/v1/customers/me/vehicles');
+    return res.data;
+  },
 };
 
 export const batteryApi = {
@@ -190,10 +198,25 @@ export const batteryApi = {
     } catch (err: unknown) {
       const error = err as AxiosError;
       if (error.response?.status === 404) {
-        return null; // Customer does not have an active swapped battery yet
+        return null;
       }
       throw err;
     }
+  },
+
+  getBatteryPassport: async (identifier: string): Promise<BatteryPassport> => {
+    const res = await apiClient.get<BatteryPassport>(`/api/v1/batteries/${identifier}`);
+    return res.data;
+  },
+
+  getBatteryTelemetry: async (identifier: string, limit: number = 30): Promise<TelemetryRecord[]> => {
+    const res = await apiClient.get<TelemetryRecord[]>(`/api/v1/batteries/${identifier}/telemetry?limit=${limit}`);
+    return res.data;
+  },
+
+  getBatteryAlerts: async (identifier: string): Promise<SafetyAlert[]> => {
+    const res = await apiClient.get<SafetyAlert[]>(`/api/v1/batteries/${identifier}/alerts`);
+    return res.data;
   },
 };
 
@@ -202,11 +225,26 @@ export const subscriptionApi = {
     const res = await apiClient.get<Subscription | null>('/api/v1/subscriptions/my');
     return res.data;
   },
+
+  listPlans: async (): Promise<Plan[]> => {
+    const res = await apiClient.get<Plan[]>('/api/v1/subscriptions/plans');
+    return res.data;
+  },
+
+  listTransactions: async (): Promise<Transaction[]> => {
+    const res = await apiClient.get<Transaction[]>('/api/v1/subscriptions/transactions');
+    return res.data;
+  },
 };
 
 export const stationApi = {
   listStations: async (): Promise<Station[]> => {
     const res = await apiClient.get<Station[]>('/api/v1/stations');
+    return res.data;
+  },
+
+  getStationAvailability: async (stationId: number): Promise<StationAvailability> => {
+    const res = await apiClient.get<StationAvailability>(`/api/v1/stations/${stationId}/availability`);
     return res.data;
   },
 };

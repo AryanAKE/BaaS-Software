@@ -1,10 +1,6 @@
 /**
  * BaaS Customer Mobile — Customer Registration Screen
- * Features:
- * - Full Name, Email, Phone, Password, and Confirm Password fields
- * - Input validation & password match check
- * - Password visibility toggle
- * - Direct login transition via AuthContext upon successful registration
+ * Modern Organic EV styling (Light & Dark AMOLED).
  */
 import React, { useState } from 'react';
 import {
@@ -20,13 +16,15 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useTheme } from '../../src/context/ThemeContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { Input } from '../../src/components/Input';
 import { Button } from '../../src/components/Button';
-import { colors, spacing, borderRadius } from '../../src/constants/theme';
+import { spacing, borderRadius } from '../../src/constants/theme';
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
   const { register } = useAuth();
 
   const [fullName, setFullName] = useState('');
@@ -86,12 +84,11 @@ export default function RegisterScreen() {
         phone: phone.trim() || undefined,
         password,
       });
-      // Navigation is triggered by RouteGuard in _layout.tsx
     } catch (err: any) {
       const msg =
         err?.response?.data?.detail ||
         err?.message ||
-        'Registration failed. Please check your information and network connection.';
+        'Registration failed. Please check your information.';
       setServerError(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setIsSubmitting(false);
@@ -99,7 +96,7 @@ export default function RegisterScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.container}
@@ -111,35 +108,35 @@ export default function RegisterScreen() {
           {/* Header */}
           <View style={styles.header}>
             <TouchableOpacity
-              style={styles.backButton}
+              style={[styles.backButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
               onPress={() => router.back()}
               activeOpacity={0.7}
             >
-              <Ionicons name="arrow-back" size={20} color={colors.text} />
+              <Ionicons name="arrow-back" size={18} color={colors.text} />
             </TouchableOpacity>
 
-            <View style={styles.logoBadge}>
-              <Ionicons name="person-add" size={28} color={colors.accent} />
+            <View style={[styles.logoBadge, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Ionicons name="leaf" size={26} color={colors.primary} />
             </View>
-            <Text style={styles.title}>Create Account</Text>
-            <Text style={styles.subtitle}>
-              Register to access smart battery swaps, telemetry, and fast reservations
+            <Text style={[styles.title, { color: colors.text }]}>Join BaaS Network</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+              Create your EV account to access intelligent battery swapping
             </Text>
           </View>
 
           {/* Server Error Banner */}
           {serverError ? (
-            <View style={styles.errorBanner}>
+            <View style={[styles.errorBanner, { backgroundColor: colors.dangerSubtle, borderColor: colors.danger }]}>
               <Ionicons name="alert-circle" size={18} color={colors.danger} />
-              <Text style={styles.errorBannerText}>{serverError}</Text>
+              <Text style={[styles.errorBannerText, { color: colors.danger }]}>{serverError}</Text>
             </View>
           ) : null}
 
           {/* Form */}
-          <View style={styles.form}>
+          <View style={[styles.form, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Input
               label="FULL NAME"
-              placeholder="e.g. Arjun Sharma"
+              placeholder="Arjun Sharma"
               leftIcon="person-outline"
               value={fullName}
               onChangeText={(txt) => {
@@ -152,7 +149,7 @@ export default function RegisterScreen() {
 
             <Input
               label="EMAIL ADDRESS"
-              placeholder="e.g. arjun@example.com"
+              placeholder="arjun@example.com"
               leftIcon="mail-outline"
               value={email}
               onChangeText={(txt) => {
@@ -166,7 +163,7 @@ export default function RegisterScreen() {
             />
 
             <Input
-              label="PHONE NUMBER (OPTIONAL)"
+              label="PHONE (OPTIONAL)"
               placeholder="+919876543210"
               leftIcon="call-outline"
               value={phone}
@@ -180,7 +177,7 @@ export default function RegisterScreen() {
 
             <Input
               label="PASSWORD (MIN 8 CHARS)"
-              placeholder="Create a strong password"
+              placeholder="Create strong password"
               leftIcon="lock-closed-outline"
               isPassword
               value={password}
@@ -193,7 +190,7 @@ export default function RegisterScreen() {
 
             <Input
               label="CONFIRM PASSWORD"
-              placeholder="Re-enter password"
+              placeholder="Repeat password"
               leftIcon="shield-checkmark-outline"
               isPassword
               value={confirmPassword}
@@ -216,12 +213,14 @@ export default function RegisterScreen() {
 
           {/* Login Navigation */}
           <View style={styles.footer}>
-            <Text style={styles.footerText}>Already have an account?</Text>
+            <Text style={[styles.footerText, { color: colors.textSecondary }]}>
+              Already registered?
+            </Text>
             <TouchableOpacity
               onPress={() => router.push('/(auth)/login')}
               activeOpacity={0.7}
             >
-              <Text style={styles.footerLink}> Sign In</Text>
+              <Text style={[styles.footerLink, { color: colors.primary }]}> Sign In</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -233,7 +232,6 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   container: {
     flex: 1,
@@ -252,68 +250,52 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     top: 0,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.surfaceCard,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: colors.border,
   },
   logoBadge: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.surfaceCard,
-    borderWidth: 2,
-    borderColor: colors.accent,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
-    shadowColor: colors.accent,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
   },
   title: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '800',
-    color: colors.text,
-    letterSpacing: 0.5,
+    letterSpacing: -0.3,
   },
   subtitle: {
     fontSize: 13,
-    color: colors.textSecondary,
     textAlign: 'center',
-    marginTop: spacing.xs + 2,
+    marginTop: spacing.xs,
     lineHeight: 18,
     paddingHorizontal: spacing.md,
   },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.dangerBackground,
     borderWidth: 1,
-    borderColor: colors.danger,
     borderRadius: borderRadius.md,
     padding: spacing.md,
     marginBottom: spacing.lg,
     gap: spacing.sm,
   },
   errorBannerText: {
-    color: colors.danger,
     fontSize: 13,
     flex: 1,
     fontWeight: '500',
   },
   form: {
-    backgroundColor: colors.surfaceCard,
     borderRadius: borderRadius.lg,
     padding: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.border,
   },
   submitBtn: {
     marginTop: spacing.md,
@@ -326,11 +308,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
   },
   footerText: {
-    color: colors.textSecondary,
     fontSize: 14,
   },
   footerLink: {
-    color: colors.primary,
     fontSize: 14,
     fontWeight: '700',
   },

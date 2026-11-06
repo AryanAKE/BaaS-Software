@@ -1,63 +1,135 @@
 /**
- * BaaS Customer Mobile — Attractive EV Battery Visualization Component
- * Displays live battery telemetry, state of charge (SOC), state of health (SOH), and voltage.
+ * BaaS Customer Mobile — Modern Organic EV Battery Gauge
+ * Features:
+ * - Smooth spring/timing animation on SOC telemetry changes
+ * - Compact mode (for Home tab) & Detailed mode (for Battery tab)
+ * - Organic EV Green palette (#9BEA51 in dark, #16A34A in light)
+ * - Clean iOS card typography and health breakdown
  */
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, StyleSheet, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, borderRadius, spacing } from '../constants/theme';
+import { useTheme } from '../context/ThemeContext';
+import { borderRadius, spacing } from '../constants/theme';
 import { StatusBadge } from './StatusBadge';
 import { BatteryPassport } from '../types/api';
 
 interface BatteryGaugeProps {
   battery: BatteryPassport | null;
-  onFindStation?: () => void;
+  compact?: boolean;
+  onActionPress?: () => void;
 }
 
 export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
   battery,
-  onFindStation,
+  compact = false,
+  onActionPress,
 }) => {
+  const { colors, isDark } = useTheme();
+  const animatedWidth = useRef(new Animated.Value(battery?.soc ?? 0)).current;
+
+  const targetSoc = battery ? Math.max(0, Math.min(100, battery.soc)) : 0;
+
+  useEffect(() => {
+    Animated.timing(animatedWidth, {
+      toValue: targetSoc,
+      duration: 650,
+      useNativeDriver: false,
+    }).start();
+  }, [targetSoc, animatedWidth]);
+
   if (!battery) {
     return (
-      <View style={styles.cardEmpty}>
-        <View style={styles.emptyIconContainer}>
-          <Ionicons name="battery-dead-outline" size={36} color={colors.textSecondary} />
+      <View style={[styles.cardEmpty, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={[styles.emptyIconCircle, { backgroundColor: colors.surface }]}>
+          <Ionicons name="battery-dead-outline" size={28} color={colors.textMuted} />
         </View>
-        <Text style={styles.emptyTitle}>No Battery Swapped Yet</Text>
-        <Text style={styles.emptySubtitle}>
-          Complete your first battery swap at any BaaS hub to activate real-time telemetry.
+        <Text style={[styles.emptyTitle, { color: colors.text }]}>No Battery in Vehicle</Text>
+        <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+          Visit any BaaS station to swap and activate live battery monitoring.
         </Text>
       </View>
     );
   }
 
-  const soc = Math.max(0, Math.min(100, battery.soc));
-  let gaugeColor = colors.accent;
-  let chargeIcon: keyof typeof Ionicons.glyphMap = 'battery-charging-outline';
+  // Organic EV status color
+  let statusColor = colors.primary;
+  let chargeIcon: keyof typeof Ionicons.glyphMap = 'flash';
 
-  if (soc > 60) {
-    gaugeColor = colors.accent; // Teal / Mint
+  if (targetSoc > 60) {
+    statusColor = colors.primary;
     chargeIcon = 'battery-full';
-  } else if (soc > 25) {
-    gaugeColor = colors.warning; // Amber
+  } else if (targetSoc > 25) {
+    statusColor = colors.warning;
     chargeIcon = 'battery-half';
   } else {
-    gaugeColor = colors.danger; // Red
+    statusColor = colors.danger;
     chargeIcon = 'battery-dead';
   }
 
+  const widthInterpolation = animatedWidth.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+
+  if (compact) {
+    // ── Concise Home Overview Layout ──────────────────────────────────────────
+    return (
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={styles.topRow}>
+          <View style={styles.headerLeft}>
+            <View style={[styles.leafCircle, { backgroundColor: colors.primarySubtle }]}>
+              <Ionicons name="leaf" size={15} color={colors.primary} />
+            </View>
+            <View>
+              <Text style={[styles.batteryUid, { color: colors.text }]}>{battery.battery_uid}</Text>
+              <Text style={[styles.batterySub, { color: colors.textSecondary }]}>
+                {battery.model_name}
+              </Text>
+            </View>
+          </View>
+          <StatusBadge status={battery.status} size="sm" />
+        </View>
+
+        <View style={styles.compactSocRow}>
+          <View style={styles.socNumberGroup}>
+            <Text style={[styles.socNumberCompact, { color: colors.text }]}>
+              {targetSoc.toFixed(0)}
+            </Text>
+            <Text style={[styles.socUnitCompact, { color: colors.textSecondary }]}>% SOC</Text>
+          </View>
+          <View style={styles.compactMetaGroup}>
+            <Text style={[styles.compactMetaLabel, { color: colors.textMuted }]}>HEALTH</Text>
+            <Text style={[styles.compactMetaValue, { color: colors.primary }]}>
+              {battery.soh.toFixed(1)}% SOH
+            </Text>
+          </View>
+        </View>
+
+        {/* Minimal Organic Progress Bar */}
+        <View style={[styles.progressTrack, { backgroundColor: colors.surface }]}>
+          <Animated.View
+            style={[
+              styles.progressFill,
+              { width: widthInterpolation, backgroundColor: statusColor },
+            ]}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  // ── Detailed Battery Tab Layout ─────────────────────────────────────────────
   return (
-    <View style={styles.card}>
-      {/* Top Header Row */}
-      <View style={styles.headerRow}>
-        <View style={styles.titleGroup}>
-          <View style={styles.iconCircle}>
-            <Ionicons name="flash" size={16} color={colors.primary} />
+    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View style={styles.topRow}>
+        <View style={styles.headerLeft}>
+          <View style={[styles.leafCircle, { backgroundColor: colors.primarySubtle }]}>
+            <Ionicons name="flash-outline" size={16} color={colors.primary} />
           </View>
           <View>
-            <Text style={styles.batteryUid}>{battery.battery_uid}</Text>
-            <Text style={styles.modelName}>
+            <Text style={[styles.batteryUid, { color: colors.text }]}>{battery.battery_uid}</Text>
+            <Text style={[styles.batterySub, { color: colors.textSecondary }]}>
               {battery.model_name} • {battery.battery_type}
             </Text>
           </View>
@@ -66,67 +138,64 @@ export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
       </View>
 
       {/* Main SOC Display */}
-      <View style={styles.socContainer}>
-        <View style={styles.socValueRow}>
-          <Text style={[styles.socNumber, { color: gaugeColor }]}>
-            {soc.toFixed(1)}
+      <View style={styles.mainSocContainer}>
+        <View style={styles.socRow}>
+          <Text style={[styles.socNumberLarge, { color: colors.text }]}>
+            {targetSoc.toFixed(1)}
           </Text>
-          <Text style={[styles.socUnit, { color: gaugeColor }]}>%</Text>
-          <View style={[styles.batteryPill, { borderColor: gaugeColor }]}>
-            <Ionicons name={chargeIcon} size={18} color={gaugeColor} />
-            <Text style={[styles.batteryPillText, { color: gaugeColor }]}>
-              {soc > 20 ? 'OPTIMAL' : 'LOW'}
+          <Text style={[styles.socUnitLarge, { color: colors.textSecondary }]}>%</Text>
+          <View style={{ flex: 1 }} />
+          <View style={[styles.chip, { backgroundColor: colors.primarySubtle }]}>
+            <Ionicons name={chargeIcon} size={15} color={statusColor} />
+            <Text style={[styles.chipText, { color: colors.primary }]}>
+              {targetSoc > 20 ? 'HEALTHY' : 'NEEDS SWAP'}
             </Text>
           </View>
         </View>
 
-        {/* Visual Battery Bar */}
-        <View style={styles.batteryBarContainer}>
-          <View style={styles.batteryTrack}>
-            <View
-              style={[
-                styles.batteryFill,
-                { width: `${soc}%`, backgroundColor: gaugeColor },
-              ]}
-            />
-          </View>
-          {/* Battery Cap */}
-          <View style={[styles.batteryCap, { backgroundColor: colors.borderLight }]} />
+        {/* Modern Bar */}
+        <View style={[styles.progressTrackLarge, { backgroundColor: colors.surface }]}>
+          <Animated.View
+            style={[
+              styles.progressFill,
+              { width: widthInterpolation, backgroundColor: statusColor },
+            ]}
+          />
         </View>
       </View>
 
-      {/* Stats Grid */}
-      <View style={styles.statsGrid}>
-        <View style={styles.statBox}>
-          <Text style={styles.statLabel}>HEALTH (SOH)</Text>
-          <Text style={styles.statValue}>
+      {/* Key Metrics Grid */}
+      <View style={[styles.metricsGrid, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+        <View style={styles.metricItem}>
+          <Text style={[styles.metricLabel, { color: colors.textMuted }]}>STATE OF HEALTH</Text>
+          <Text style={[styles.metricValue, { color: colors.text }]}>
             {battery.soh.toFixed(1)}%
           </Text>
         </View>
 
-        <View style={styles.statDivider} />
+        <View style={[styles.metricDivider, { backgroundColor: colors.border }]} />
 
-        <View style={styles.statBox}>
-          <Text style={styles.statLabel}>VOLTAGE</Text>
-          <Text style={styles.statValue}>
+        <View style={styles.metricItem}>
+          <Text style={[styles.metricLabel, { color: colors.textMuted }]}>VOLTAGE</Text>
+          <Text style={[styles.metricValue, { color: colors.text }]}>
             {battery.nominal_voltage.toFixed(1)} V
           </Text>
         </View>
 
-        <View style={styles.statDivider} />
+        <View style={[styles.metricDivider, { backgroundColor: colors.border }]} />
 
-        <View style={styles.statBox}>
-          <Text style={styles.statLabel}>CAPACITY</Text>
-          <Text style={styles.statValue}>
+        <View style={styles.metricItem}>
+          <Text style={[styles.metricLabel, { color: colors.textMuted }]}>CAPACITY</Text>
+          <Text style={[styles.metricValue, { color: colors.text }]}>
             {battery.capacity_kwh.toFixed(2)} kWh
           </Text>
         </View>
 
-        <View style={styles.statDivider} />
+        <View style={[styles.metricDivider, { backgroundColor: colors.border }]} />
 
-        <View style={styles.statBox}>
-          <Text style={styles.statLabel}>CYCLES</Text>
-          <Text style={styles.statValue}>
+        <View style={styles.metricItem}>
+          <Text style={[styles.metricLabel, { color: colors.textMuted }]}>CYCLES</Text>
+          <Text style={[styles.metricValue, { color: colors.text }]}>
             {battery.charge_cycles}
           </Text>
         </View>
@@ -137,66 +206,52 @@ export const BatteryGauge: React.FC<BatteryGaugeProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surfaceCard,
     borderRadius: borderRadius.lg,
     padding: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.border,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 6,
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
   cardEmpty: {
-    backgroundColor: colors.surfaceCard,
     borderRadius: borderRadius.lg,
     padding: spacing.xl,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: colors.border,
-    borderStyle: 'dashed',
-    marginBottom: spacing.lg,
-  },
-  emptyIconContainer: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.surfaceElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: spacing.md,
   },
+  emptyIconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.sm,
+  },
   emptyTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
-    color: colors.text,
-    marginBottom: spacing.xs,
+    marginBottom: 4,
   },
   emptySubtitle: {
     fontSize: 13,
-    color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 18,
     paddingHorizontal: spacing.md,
   },
-  headerRow: {
+  topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: spacing.md,
   },
-  titleGroup: {
+  headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  iconCircle: {
+  leafCircle: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: colors.primaryGlow,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.sm + 2,
@@ -204,102 +259,117 @@ const styles = StyleSheet.create({
   batteryUid: {
     fontSize: 15,
     fontWeight: '700',
-    color: colors.text,
-    letterSpacing: 0.5,
+    letterSpacing: 0.2,
   },
-  modelName: {
+  batterySub: {
     fontSize: 12,
-    color: colors.textSecondary,
     marginTop: 1,
   },
-  socContainer: {
-    marginVertical: spacing.sm,
-  },
-  socValueRow: {
+  // Compact
+  compactSocRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
     marginBottom: spacing.sm,
   },
-  socNumber: {
-    fontSize: 44,
+  socNumberGroup: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  socNumberCompact: {
+    fontSize: 34,
     fontWeight: '800',
-    letterSpacing: -1,
+    letterSpacing: -0.5,
   },
-  socUnit: {
-    fontSize: 22,
-    fontWeight: '700',
+  socUnitCompact: {
+    fontSize: 14,
+    fontWeight: '600',
     marginLeft: 4,
-    marginRight: spacing.md,
   },
-  batteryPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 3,
-    borderRadius: borderRadius.round,
-    borderWidth: 1,
+  compactMetaGroup: {
+    alignItems: 'flex-end',
   },
-  batteryPillText: {
-    fontSize: 11,
+  compactMetaLabel: {
+    fontSize: 10,
     fontWeight: '700',
-    marginLeft: 4,
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
   },
-  batteryBarContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  compactMetaValue: {
+    fontSize: 13,
+    fontWeight: '700',
     marginTop: 2,
-    marginBottom: spacing.md,
   },
-  batteryTrack: {
-    flex: 1,
-    height: 14,
-    backgroundColor: colors.surfaceElevated,
-    borderRadius: 7,
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
     overflow: 'hidden',
-    padding: 2,
   },
-  batteryFill: {
+  progressTrackLarge: {
+    height: 10,
+    borderRadius: 5,
+    overflow: 'hidden',
+    marginTop: 8,
+  },
+  progressFill: {
     height: '100%',
     borderRadius: 5,
   },
-  batteryCap: {
-    width: 4,
-    height: 8,
-    borderTopRightRadius: 2,
-    borderBottomRightRadius: 2,
-    marginLeft: 2,
+  // Detailed
+  mainSocContainer: {
+    marginBottom: spacing.lg,
   },
-  statsGrid: {
+  socRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  socNumberLarge: {
+    fontSize: 48,
+    fontWeight: '800',
+    letterSpacing: -1,
+  },
+  socUnitLarge: {
+    fontSize: 22,
+    fontWeight: '600',
+    marginLeft: 4,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+    borderRadius: borderRadius.round,
+    gap: 4,
+  },
+  chipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  metricsGrid: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.surface,
     borderRadius: borderRadius.md,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.border,
   },
-  statBox: {
+  metricItem: {
     flex: 1,
     alignItems: 'center',
   },
-  statDivider: {
+  metricDivider: {
     width: 1,
-    height: 24,
-    backgroundColor: colors.border,
+    height: 22,
   },
-  statLabel: {
-    fontSize: 10,
+  metricLabel: {
+    fontSize: 9,
     fontWeight: '700',
-    color: colors.textMuted,
-    marginBottom: 3,
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
+    marginBottom: 4,
   },
-  statValue: {
+  metricValue: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.text,
   },
 });

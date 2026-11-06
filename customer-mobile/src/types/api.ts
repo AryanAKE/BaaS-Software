@@ -57,14 +57,35 @@ export interface BatteryPassport {
   warranty_expiry: string;
   soh: number;
   soc: number;
-  charge_cycles: int;
+  charge_cycles: number;
   status: BatteryStatus;
   is_active: boolean;
   updated_at: string;
 }
 
-// Helper int type alias
-type int = number;
+export interface TelemetryRecord {
+  id: number;
+  recorded_at: string;
+  soc: number;
+  soh: number;
+  voltage: number;
+  current: number;
+  temperature: number;
+  power_kw: number;
+  is_charging: boolean;
+}
+
+export interface SafetyAlert {
+  id: number;
+  battery_id?: number;
+  alert_type: string;
+  severity: 'INFO' | 'WARNING' | 'CRITICAL';
+  message: string;
+  triggered_value: number | null;
+  threshold_value: number | null;
+  is_resolved: boolean;
+  created_at: string;
+}
 
 export type BillingCycle = 'MONTHLY' | 'ANNUAL' | 'PAY_PER_SWAP';
 
@@ -84,7 +105,29 @@ export interface Subscription {
   created_at: string;
 }
 
+export interface Plan {
+  id: number;
+  name: string;
+  description: string;
+  billing_cycle: BillingCycle;
+  price_inr: number;
+  swaps_included: number;
+  swap_discount_pct: number;
+  is_active: boolean;
+}
+
 export type StationStatus = 'ACTIVE' | 'MAINTENANCE' | 'OFFLINE';
+export type SlotStatus = 'AVAILABLE' | 'CHARGING' | 'RESERVED' | 'FAULT' | 'EMPTY';
+
+export interface SlotDetail {
+  id: number;
+  slot_number: number;
+  status: SlotStatus;
+  battery_id: number | null;
+  battery_uid?: string | null;
+  battery_type?: string | null;
+  battery_soc?: number | null;
+}
 
 export interface Station {
   id: number;
@@ -103,6 +146,22 @@ export interface Station {
   active_reservations: number;
   available_capacity: number;
   updated_at: string;
+}
+
+export interface StationAvailability {
+  station_id: number;
+  station_name: string;
+  station_status: StationStatus;
+  total_slots: number;
+  supported_battery_types: string[];
+  available_batteries: number;
+  charging_batteries: number;
+  active_reservations: number;
+  available_capacity: number;
+  reserved_slots: number;
+  empty_slots: number;
+  fault_slots: number;
+  slots: SlotDetail[];
 }
 
 export type ReservationStatus =
@@ -138,6 +197,7 @@ export interface SwapHistory {
   id: number;
   reservation_id: number | null;
   station_id: number;
+  station_name?: string | null;
   customer_id: number;
   battery_returned_id: number | null;
   battery_given_id: number | null;
@@ -147,5 +207,31 @@ export interface SwapHistory {
   swap_completed_at: string | null;
   amount_charged: number;
   currency: string;
+  created_at: string;
+}
+
+export interface Vehicle {
+  id: number;
+  owner_id: number;
+  make: string;
+  model: string;
+  year: number;
+  license_plate: string;
+  battery_type: string;
+  battery_capacity_kwh: number;
+  is_primary: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Transaction {
+  id: number;
+  user_id: number;
+  transaction_type: 'SUBSCRIPTION_PURCHASE' | 'PAY_PER_SWAP' | 'REFUND';
+  status: 'PENDING' | 'SUCCESS' | 'FAILED';
+  amount_inr: number;
+  description: string;
+  gateway_reference: string | null;
+  failure_reason: string | null;
   created_at: string;
 }

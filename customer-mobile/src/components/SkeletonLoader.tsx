@@ -2,8 +2,9 @@
  * BaaS Customer Mobile — Skeleton Pulse Loading Component
  */
 import React, { useEffect, useRef } from 'react';
-import { View, Animated, StyleSheet, ViewStyle } from 'react-native';
-import { colors, borderRadius } from '../constants/theme';
+import { Animated, StyleSheet, ViewStyle } from 'react-native';
+import { useTheme } from '../context/ThemeContext';
+import { borderRadius } from '../constants/theme';
 
 interface SkeletonProps {
   width?: number | string;
@@ -18,19 +19,20 @@ export const SkeletonLoader: React.FC<SkeletonProps> = ({
   borderRadiusValue = borderRadius.sm,
   style,
 }) => {
+  const { colors } = useTheme();
   const opacityAnim = useRef(new Animated.Value(0.3)).current;
 
   useEffect(() => {
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(opacityAnim, {
-          toValue: 0.7,
-          duration: 800,
+          toValue: 0.65,
+          duration: 750,
           useNativeDriver: true,
         }),
         Animated.timing(opacityAnim, {
           toValue: 0.3,
-          duration: 800,
+          duration: 750,
           useNativeDriver: true,
         }),
       ])
@@ -44,6 +46,7 @@ export const SkeletonLoader: React.FC<SkeletonProps> = ({
       style={[
         styles.skeleton,
         {
+          backgroundColor: colors.surface,
           width: width as any,
           height,
           borderRadius: borderRadiusValue,
@@ -57,6 +60,6 @@ export const SkeletonLoader: React.FC<SkeletonProps> = ({
 
 const styles = StyleSheet.create({
   skeleton: {
-    backgroundColor: colors.surfaceElevated,
+    overflow: 'hidden',
   },
 });

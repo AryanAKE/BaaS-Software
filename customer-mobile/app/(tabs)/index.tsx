@@ -1,8 +1,9 @@
 /**
- * BaaS Customer Mobile — Home Dashboard Screen
- * High-tech EV battery telemetry, subscription status, nearby stations, quick actions, and recent activity.
+ * BaaS Customer Mobile — Home Overview Tab
+ * Modern Organic EV aesthetic (AMOLED Pure Black & Fresh EV Green).
+ * Concise overview: greeting, compact battery overview, subscription summary, nearby stations, quick actions.
  */
-import React, { useState } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -10,24 +11,24 @@ import {
   ScrollView,
   RefreshControl,
   TouchableOpacity,
-  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
+import { useTheme } from '../../src/context/ThemeContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { useDashboardData } from '../../src/hooks/useDashboard';
 import { BatteryGauge } from '../../src/components/BatteryGauge';
 import { StationPreviewCard } from '../../src/components/StationPreviewCard';
 import { QuickAction } from '../../src/components/QuickAction';
 import { StatusBadge } from '../../src/components/StatusBadge';
-import { ErrorView } from '../../src/components/ErrorView';
 import { SkeletonLoader } from '../../src/components/SkeletonLoader';
-import { colors, spacing, borderRadius } from '../../src/constants/theme';
+import { spacing, borderRadius } from '../../src/constants/theme';
 
-export default function DashboardScreen() {
+export default function HomeScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
   const { user } = useAuth();
   const {
     battery,
@@ -36,31 +37,24 @@ export default function DashboardScreen() {
     subscriptionLoading,
     stations,
     stationsLoading,
-    reservations,
-    reservationsLoading,
-    swaps,
     isInitialLoading,
     isRefreshing,
     refetchAll,
   } = useDashboardData();
 
-  const [activeInfoModal, setActiveInfoModal] = useState<string | null>(null);
-
   const getGreeting = () => {
     const hour = new Date().getHours();
-    if (hour < 12) return 'Good Morning';
-    if (hour < 17) return 'Good Afternoon';
-    return 'Good Evening';
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
   };
 
-  const formatDateTime = (dateStr: string) => {
+  const formatExpires = (dateStr?: string | null) => {
+    if (!dateStr) return 'Ongoing';
     try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('en-IN', {
+      return new Date(dateStr).toLocaleDateString('en-IN', {
         month: 'short',
         day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
       });
     } catch {
       return dateStr;
@@ -68,9 +62,10 @@ export default function DashboardScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -80,241 +75,154 @@ export default function DashboardScreen() {
           />
         }
       >
-        {/* Top Header Bar */}
+        {/* iOS-Style Header */}
         <View style={styles.headerBar}>
           <View>
-            <Text style={styles.greetingText}>{getGreeting()},</Text>
-            <Text style={styles.userName}>{user?.full_name || 'EV Rider'}</Text>
+            <Text style={[styles.greetingText, { color: colors.textSecondary }]}>
+              {getGreeting()},
+            </Text>
+            <Text style={[styles.userName, { color: colors.text }]}>
+              {user?.full_name ? user.full_name.split(' ')[0] : 'Rider'}
+            </Text>
           </View>
 
           <TouchableOpacity
-            style={styles.avatarButton}
-            onPress={() => router.push('/(tabs)/profile')}
+            style={[styles.profileAvatar, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            onPress={() => router.push('/(tabs)/account')}
             activeOpacity={0.7}
           >
-            <Ionicons name="person" size={18} color={colors.primary} />
+            <Ionicons name="person" size={17} color={colors.primary} />
           </TouchableOpacity>
         </View>
 
-        {/* ── 1. Live Battery Telemetry Section ──────────────────────────────── */}
+        {/* ── 1. Compact Battery Overview ──────────────────────────────────── */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>CURRENT BATTERY</Text>
-          <View style={styles.liveIndicator}>
-            <View style={styles.liveDot} />
-            <Text style={styles.liveText}>LIVE BMS</Text>
-          </View>
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>ACTIVE BATTERY</Text>
+          <TouchableOpacity onPress={() => router.push('/(tabs)/battery')} activeOpacity={0.7}>
+            <Text style={[styles.sectionLink, { color: colors.primary }]}>View Details →</Text>
+          </TouchableOpacity>
         </View>
 
         {batteryLoading && isInitialLoading ? (
-          <View style={styles.skeletonContainer}>
-            <SkeletonLoader height={180} borderRadiusValue={borderRadius.lg} />
-          </View>
+          <SkeletonLoader height={110} borderRadiusValue={borderRadius.lg} style={{ marginBottom: spacing.md }} />
         ) : (
-          <BatteryGauge
-            battery={battery ?? null}
-            onFindStation={() => setActiveInfoModal('Station discovery')}
-          />
+          <BatteryGauge battery={battery ?? null} compact />
         )}
 
-        {/* ── 2. Quick Actions ──────────────────────────────────────────────── */}
-        <View style={styles.quickActionsContainer}>
+        {/* ── 2. Quick Actions ─────────────────────────────────────────────── */}
+        <View style={[styles.quickActionsRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <QuickAction
-            label="Reserve Swap"
-            icon="calendar-outline"
+            label="Stations"
+            icon="compass-outline"
             color={colors.primary}
-            onPress={() =>
-              setActiveInfoModal('Station reservations are scheduled in Stage 2.')
-            }
+            onPress={() => router.push('/(tabs)/stations')}
           />
           <QuickAction
-            label="My Vehicles"
-            icon="car-sport-outline"
-            color={colors.accent}
-            onPress={() =>
-              setActiveInfoModal('Vehicle management screen will be built in Stage 2.')
-            }
+            label="Battery BMS"
+            icon="flash-outline"
+            color={colors.primary}
+            onPress={() => router.push('/(tabs)/battery')}
           />
           <QuickAction
-            label="Plans"
-            icon="card-outline"
-            color={colors.purple}
-            onPress={() =>
-              setActiveInfoModal('Subscription purchasing is scheduled for Stage 2.')
-            }
+            label="Activity"
+            icon="time-outline"
+            color={colors.primary}
+            onPress={() => router.push('/(tabs)/activity')}
           />
           <QuickAction
-            label="Safety Hub"
-            icon="shield-checkmark-outline"
-            color={colors.teal}
-            onPress={() =>
-              setActiveInfoModal('Hardware safety alerts and BMS monitoring are active.')
-            }
+            label="Account"
+            icon="person-outline"
+            color={colors.primary}
+            onPress={() => router.push('/(tabs)/account')}
           />
         </View>
 
-        {/* ── 3. Active Subscription Information ────────────────────────────── */}
+        {/* ── 3. Subscription Summary ──────────────────────────────────────── */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>SUBSCRIPTION PLAN</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>SUBSCRIPTION</Text>
+          <TouchableOpacity onPress={() => router.push('/(tabs)/account')} activeOpacity={0.7}>
+            <Text style={[styles.sectionLink, { color: colors.primary }]}>Manage →</Text>
+          </TouchableOpacity>
         </View>
 
         {subscriptionLoading && isInitialLoading ? (
-          <View style={styles.skeletonContainer}>
-            <SkeletonLoader height={100} borderRadiusValue={borderRadius.md} />
-          </View>
+          <SkeletonLoader height={80} borderRadiusValue={borderRadius.md} style={{ marginBottom: spacing.md }} />
         ) : subscription ? (
-          <View style={styles.subscriptionCard}>
-            <View style={styles.subTopRow}>
+          <View style={[styles.subCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.subTop}>
               <View>
-                <Text style={styles.planName}>{subscription.plan_name}</Text>
-                <Text style={styles.planDesc}>
-                  {subscription.billing_cycle} • ₹{subscription.price_inr.toFixed(0)}
+                <Text style={[styles.planName, { color: colors.text }]}>{subscription.plan_name}</Text>
+                <Text style={[styles.planCycle, { color: colors.textSecondary }]}>
+                  {subscription.billing_cycle} Plan • ₹{subscription.price_inr.toFixed(0)}
                 </Text>
               </View>
-              <StatusBadge status="ACTIVE" label="ACTIVE PLAN" size="sm" />
+              <StatusBadge status="ACTIVE" size="sm" />
             </View>
 
-            <View style={styles.subDivider} />
+            <View style={[styles.subDivider, { backgroundColor: colors.borderSubtle }]} />
 
-            <View style={styles.subBottomRow}>
-              <View style={styles.subStat}>
-                <Text style={styles.subStatLabel}>REMAINING SWAPS</Text>
-                <Text style={styles.subStatValue}>
+            <View style={styles.subStats}>
+              <View>
+                <Text style={[styles.subStatLabel, { color: colors.textMuted }]}>SWAPS REMAINING</Text>
+                <Text style={[styles.subStatValue, { color: colors.primary }]}>
                   {subscription.remaining_swaps !== null
                     ? `${subscription.remaining_swaps} Swaps`
-                    : 'Unlimited Swaps'}
+                    : 'Unlimited'}
                 </Text>
               </View>
-
-              <View style={styles.subStatRight}>
-                <Text style={styles.subStatLabel}>EXPIRES</Text>
-                <Text style={styles.subStatValue}>
-                  {subscription.expires_at
-                    ? formatDateTime(subscription.expires_at)
-                    : 'Ongoing'}
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={[styles.subStatLabel, { color: colors.textMuted }]}>RENEWS</Text>
+                <Text style={[styles.subStatValue, { color: colors.text }]}>
+                  {formatExpires(subscription.expires_at)}
                 </Text>
               </View>
             </View>
           </View>
         ) : (
-          <View style={styles.noSubCard}>
-            <View style={styles.noSubLeft}>
-              <Ionicons name="pricetag-outline" size={24} color={colors.accent} />
-              <View style={{ marginLeft: spacing.sm }}>
-                <Text style={styles.noSubTitle}>Pay-Per-Swap Mode</Text>
-                <Text style={styles.noSubSubtitle}>
-                  Standard ₹80/swap. Upgrade to a plan for unlimited swaps.
+          <View style={[styles.payPerSwapCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.payPerSwapLeft}>
+              <View style={[styles.leafIconBox, { backgroundColor: colors.primarySubtle }]}>
+                <Ionicons name="pricetag-outline" size={18} color={colors.primary} />
+              </View>
+              <View style={{ marginLeft: spacing.md }}>
+                <Text style={[styles.payTitle, { color: colors.text }]}>Pay-Per-Swap Active</Text>
+                <Text style={[styles.paySubtitle, { color: colors.textSecondary }]}>
+                  Standard ₹80 / swap. Subscribe for unlimited swaps.
                 </Text>
               </View>
             </View>
           </View>
         )}
 
-        {/* ── 4. Nearby Swap Stations Preview ───────────────────────────────── */}
+        {/* ── 4. Nearby Stations Preview ───────────────────────────────────── */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
             NEARBY STATIONS ({stations.length})
           </Text>
+          <TouchableOpacity onPress={() => router.push('/(tabs)/stations')} activeOpacity={0.7}>
+            <Text style={[styles.sectionLink, { color: colors.primary }]}>All Hubs →</Text>
+          </TouchableOpacity>
         </View>
 
         {stationsLoading && isInitialLoading ? (
-          <View style={styles.skeletonContainer}>
-            <SkeletonLoader height={72} borderRadiusValue={borderRadius.md} style={{ marginBottom: 10 }} />
-            <SkeletonLoader height={72} borderRadiusValue={borderRadius.md} />
+          <View>
+            <SkeletonLoader height={68} borderRadiusValue={borderRadius.md} style={{ marginBottom: 8 }} />
+            <SkeletonLoader height={68} borderRadiusValue={borderRadius.md} />
           </View>
         ) : stations.length > 0 ? (
-          stations.slice(0, 3).map((st) => (
+          stations.slice(0, 2).map((st) => (
             <StationPreviewCard
               key={st.id}
               station={st}
-              onPress={() =>
-                setActiveInfoModal(
-                  `Station: ${st.name}\n${st.address}, ${st.city}\nAvailable Batteries: ${st.available_batteries}\nCharging: ${st.charging_batteries}\nTotal Slots: ${st.total_slots}`
-                )
-              }
+              onPress={() => router.push('/(tabs)/stations')}
             />
           ))
         ) : (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>No stations discovered yet.</Text>
-          </View>
-        )}
-
-        {/* ── 5. Recent Activity ────────────────────────────────────────────── */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>RECENT ACTIVITY</Text>
-        </View>
-
-        {reservationsLoading && isInitialLoading ? (
-          <View style={styles.skeletonContainer}>
-            <SkeletonLoader height={60} borderRadiusValue={borderRadius.md} />
-          </View>
-        ) : reservations.length > 0 ? (
-          reservations.slice(0, 3).map((res) => (
-            <View key={res.id} style={styles.activityCard}>
-              <View style={styles.activityIcon}>
-                <Ionicons
-                  name={res.status === 'COMPLETED' ? 'checkmark-circle' : 'time-outline'}
-                  size={20}
-                  color={res.status === 'COMPLETED' ? colors.success : colors.primary}
-                />
-              </View>
-              <View style={styles.activityDetails}>
-                <Text style={styles.activityTitle}>
-                  {res.station_name || `Station #${res.station_id}`}
-                </Text>
-                <Text style={styles.activityTime}>
-                  {formatDateTime(res.scheduled_time)}
-                </Text>
-              </View>
-              <StatusBadge status={res.status} size="sm" />
-            </View>
-          ))
-        ) : swaps.length > 0 ? (
-          swaps.slice(0, 3).map((sw) => (
-            <View key={sw.id} style={styles.activityCard}>
-              <View style={styles.activityIcon}>
-                <Ionicons name="repeat" size={20} color={colors.accent} />
-              </View>
-              <View style={styles.activityDetails}>
-                <Text style={styles.activityTitle}>Battery Swap Complete</Text>
-                <Text style={styles.activityTime}>
-                  {formatDateTime(sw.swap_started_at)}
-                </Text>
-              </View>
-              <StatusBadge status="COMPLETED" size="sm" />
-            </View>
-          ))
-        ) : (
-          <View style={styles.emptyCard}>
-            <Ionicons name="receipt-outline" size={24} color={colors.textMuted} />
-            <Text style={styles.emptyText}>No swap or reservation records yet.</Text>
+          <View style={[styles.emptyBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.emptyText, { color: colors.textMuted }]}>No stations available nearby.</Text>
           </View>
         )}
       </ScrollView>
-
-      {/* Info / Toast Modal */}
-      <Modal
-        visible={!!activeInfoModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setActiveInfoModal(null)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Ionicons name="information-circle" size={22} color={colors.primary} />
-              <Text style={styles.modalTitle}>Notice</Text>
-            </View>
-            <Text style={styles.modalMessage}>{activeInfoModal}</Text>
-            <TouchableOpacity
-              style={styles.modalCloseBtn}
-              onPress={() => setActiveInfoModal(null)}
-            >
-              <Text style={styles.modalCloseText}>Dismiss</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
@@ -322,246 +230,131 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   scrollContent: {
     padding: spacing.lg,
-    paddingBottom: spacing.xxxl,
+    paddingBottom: spacing.xxxl + 12,
   },
   headerBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: spacing.lg,
+    paddingTop: spacing.xs,
   },
   greetingText: {
     fontSize: 13,
-    color: colors.textSecondary,
     fontWeight: '500',
   },
   userName: {
-    fontSize: 22,
+    fontSize: 26,
     fontWeight: '800',
-    color: colors.text,
-    letterSpacing: 0.3,
+    letterSpacing: -0.4,
+    marginTop: 1,
   },
-  avatarButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: colors.surfaceCard,
-    borderWidth: 1.5,
-    borderColor: colors.border,
+  profileAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
   },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: spacing.md,
-    marginBottom: spacing.sm + 2,
+    marginBottom: spacing.sm,
   },
   sectionTitle: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
-    color: colors.textSecondary,
     letterSpacing: 0.8,
   },
-  liveIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+  sectionLink: {
+    fontSize: 12,
+    fontWeight: '600',
   },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.accent,
-  },
-  liveText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.accent,
-    letterSpacing: 0.4,
-  },
-  skeletonContainer: {
-    marginBottom: spacing.md,
-  },
-  quickActionsContainer: {
+  quickActionsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: colors.surfaceCard,
+    borderRadius: borderRadius.lg,
+    paddingVertical: spacing.sm + 2,
+    paddingHorizontal: spacing.sm,
+    borderWidth: 1,
+    marginBottom: spacing.md,
+  },
+  subCard: {
     borderRadius: borderRadius.lg,
     padding: spacing.md,
-    marginBottom: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.border,
-  },
-  // Subscription Card
-  subscriptionCard: {
-    backgroundColor: colors.surfaceCard,
-    borderRadius: borderRadius.md,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
     marginBottom: spacing.md,
   },
-  subTopRow: {
+  subTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
   },
   planName: {
     fontSize: 16,
     fontWeight: '700',
-    color: colors.text,
   },
-  planDesc: {
+  planCycle: {
     fontSize: 12,
-    color: colors.textSecondary,
     marginTop: 2,
   },
   subDivider: {
     height: 1,
-    backgroundColor: colors.border,
     marginVertical: spacing.sm + 2,
   },
-  subBottomRow: {
+  subStats: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-  },
-  subStat: {
-    flex: 1,
-  },
-  subStatRight: {
-    flex: 1,
-    alignItems: 'flex-end',
+    alignItems: 'center',
   },
   subStatLabel: {
     fontSize: 10,
-    color: colors.textMuted,
     fontWeight: '700',
-    marginBottom: 2,
+    letterSpacing: 0.5,
   },
   subStatValue: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.accent,
+    marginTop: 2,
   },
-  noSubCard: {
-    backgroundColor: colors.surfaceCard,
-    borderRadius: borderRadius.md,
+  payPerSwapCard: {
+    borderRadius: borderRadius.lg,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.border,
     marginBottom: spacing.md,
   },
-  noSubLeft: {
+  payPerSwapLeft: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  noSubTitle: {
+  leafIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  payTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: colors.text,
   },
-  noSubSubtitle: {
+  paySubtitle: {
     fontSize: 12,
-    color: colors.textSecondary,
     marginTop: 2,
   },
-  // Activity Card
-  activityCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surfaceCard,
-    borderRadius: borderRadius.md,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: spacing.sm,
-  },
-  activityIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: spacing.md,
-  },
-  activityDetails: {
-    flex: 1,
-  },
-  activityTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  activityTime: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  emptyCard: {
-    backgroundColor: colors.surfaceCard,
-    borderRadius: borderRadius.md,
+  emptyBox: {
     padding: spacing.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: borderRadius.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    gap: spacing.xs,
-    marginBottom: spacing.md,
+    alignItems: 'center',
   },
   emptyText: {
     fontSize: 13,
-    color: colors.textMuted,
-    textAlign: 'center',
-  },
-  // Modal
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.xl,
-  },
-  modalCard: {
-    width: '100%',
-    backgroundColor: colors.surfaceCard,
-    borderRadius: borderRadius.lg,
-    padding: spacing.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.sm,
-  },
-  modalTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  modalMessage: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    lineHeight: 18,
-    marginBottom: spacing.lg,
-  },
-  modalCloseBtn: {
-    backgroundColor: colors.primary,
-    paddingVertical: spacing.sm + 2,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-  },
-  modalCloseText: {
-    color: colors.textInverse,
-    fontWeight: '700',
-    fontSize: 14,
   },
 });
