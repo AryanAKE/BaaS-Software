@@ -5,7 +5,7 @@ All endpoint routers are registered here.
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
-    auth, customers, stations, batteries, reservations, subscriptions, transactions
+    auth, customers, stations, batteries, reservations, subscriptions, transactions, realtime
 )
 
 api_router = APIRouter()
@@ -17,3 +17,4 @@ api_router.include_router(batteries.router, prefix="/batteries", tags=["Battery 
 api_router.include_router(reservations.router, prefix="/reservations", tags=["Reservations"])
 api_router.include_router(subscriptions.router, prefix="/subscriptions", tags=["Subscriptions & Payments"])
 api_router.include_router(transactions.router, prefix="/transactions", tags=["Transactions"])
+api_router.include_router(realtime.router, prefix="/realtime", tags=["Real-Time WebSockets"])

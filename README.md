@@ -106,13 +106,28 @@ cd d:\Baas_Platform\backend
 - **ReDoc Documentation**: http://localhost:8000/redoc
 - **Health Check**: http://localhost:8000/health
 
-### 4.6. Run the Battery Simulator
+### 4.6. Run the Battery Simulator & Fault Injection
 
-Runs as an independent background worker generating synthetic BMS telemetry, charging progress, and safety alerts:
+Runs as an independent background worker generating synthetic BMS telemetry, CC/CV charging progression, and safety alerts:
 
 ```powershell
 cd d:\Baas_Platform\backend
 .\.venv\Scripts\python.exe simulator/run_simulator.py
+```
+
+#### Repeatable Hardware Safety Fault Injection (Viva Demo)
+
+Demonstrates Layer 5 Safety System cutoffs (SRS NFR-SAF-01 & UML Fig 2):
+
+```powershell
+# Inject critical over-temperature (> 55°C) -> Flags battery FAULTY, isolates slot to FAULT, emits safety alert
+.\.venv\Scripts\python.exe simulator/inject_fault.py --battery BAT-0002 --fault OVER_TEMPERATURE --value 68.5
+
+# Inject over-voltage (> 54.8V)
+.\.venv\Scripts\python.exe simulator/inject_fault.py --battery BAT-0003 --fault OVER_VOLTAGE --value 56.2
+
+# Clear fault and restore battery/slot to AVAILABLE
+.\.venv\Scripts\python.exe simulator/inject_fault.py --battery BAT-0002 --clear
 ```
 
 ---
@@ -133,11 +148,21 @@ To run a specific test suite:
 
 # Milestone 2: Customer Core Backend (Profiles, EVs, Stations, Batteries, Reservations, Subscriptions, Payments)
 .\.venv\Scripts\pytest.exe tests/test_milestone2.py -v
+
+# Milestone 3: Real-Time WebSockets & Battery Simulator
+.\.venv\Scripts\pytest.exe tests/test_milestone3.py -v
 ```
 
 ---
 
-## 6. Implemented REST Endpoints (Phase 1)
+## 6. Implemented REST & WebSocket Endpoints (Phase 1)
+
+### Real-Time WebSockets
+- `WS /ws?token=<jwt>` or `WS /api/v1/realtime/ws?token=<jwt>` — Authenticated real-time streaming
+  - Topics: `station:{id}`, `battery:{uid}`, `user:{user_id}`, `safety.alerts`, `all`
+  - Actions: `ping`, `subscribe`, `unsubscribe`
+- `GET  /api/v1/realtime/stats` — Connection metrics & active subscriber count
+- `POST /api/v1/realtime/broadcast` — Event publisher (for simulator/admin broadcasts)
 
 ### Authentication
 - `POST /api/v1/auth/register` — Create customer account
