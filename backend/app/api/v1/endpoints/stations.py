@@ -4,7 +4,7 @@ GET /stations                   — List active stations with computed availabil
 GET /stations/{id}              — Single station details
 GET /stations/{id}/availability — Real-time slot breakdown and reservation capacity
 """
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -72,7 +72,7 @@ class StationAvailabilityOut(BaseModel):
 
 # ── Helper Functions ──────────────────────────────────────────────────────────
 
-def _compute_station_metrics(station: Station, db: Session) -> dict:
+def _compute_station_metrics(station: Station, db: Session, target_time: datetime | None = None) -> dict:
     """Compute real-time inventory counts and available capacity for a station."""
     # Count slots by status
     counts = (
@@ -86,12 +86,21 @@ def _compute_station_metrics(station: Station, db: Session) -> dict:
     available_batteries = status_map.get(SlotStatus.AVAILABLE, 0)
     charging_batteries = status_map.get(SlotStatus.CHARGING, 0)
 
-    # Count active reservations holding capacity at this station
+    now = datetime.now(timezone.utc)
+    slot_start = target_time if target_time else now
+    if slot_start.tzinfo is None:
+        slot_start = slot_start.replace(tzinfo=timezone.utc)
+    slot_end = slot_start + timedelta(hours=2)
+
+    # Count active reservations overlapping this time slot window
     active_reservations = (
         db.query(func.count(Reservation.id))
         .filter(
             Reservation.station_id == station.id,
             Reservation.status.in_([ReservationStatus.PENDING, ReservationStatus.CONFIRMED, ReservationStatus.CHECKED_IN]),
+            Reservation.expires_at > now,
+            Reservation.scheduled_time < slot_end,
+            Reservation.expires_at > slot_start,
         )
         .scalar()
         or 0
@@ -183,17 +192,30 @@ def get_station(
 @router.get("/{station_id}/availability", response_model=StationAvailabilityOut)
 def get_station_availability(
     station_id: int,
+    target_time: str | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
     """
     Get full slot-by-slot inventory breakdown and capacity details for a station.
+    Optionally provide target_time (ISO string) to check capacity for a specific time window.
     """
     station = db.get(Station, station_id)
     if not station:
         raise HTTPException(status_code=404, detail="Station not found")
 
-    metrics = _compute_station_metrics(station, db)
+    parsed_target: datetime | None = None
+    if target_time:
+        try:
+            # Handle URL-decoded space instead of + in timezone offset
+            clean_time = target_time.replace(" ", "+")
+            parsed_target = datetime.fromisoformat(clean_time)
+            if parsed_target.tzinfo is None:
+                parsed_target = parsed_target.replace(tzinfo=timezone.utc)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid target_time format. Use ISO 8601 (e.g. 2026-11-06T12:00:00Z).")
+
+    metrics = _compute_station_metrics(station, db, target_time=parsed_target)
 
     # Fetch slots with battery details
     slots = (

@@ -19,7 +19,7 @@ from app.main import app
 from app.core.database import SessionLocal
 from app.models.station import Station, StationSlot, StationStatus, SlotStatus
 from app.models.battery import Battery, BatteryStatus
-from app.models.reservation import Reservation, ReservationStatus
+from app.models.reservation import Reservation, ReservationStatus, SwapHistory
 from app.models.finance import SubscriptionPlan, UserSubscription, TransactionStatus, BillingCycle
 
 client = TestClient(app)
@@ -254,6 +254,70 @@ def test_battery_passport_and_telemetry():
     assert client.get("/api/v1/batteries/NON_EXISTENT_BAT", headers=headers).status_code == 404
 
 
+def test_battery_authorization_idor_protection():
+    """Verify that customers cannot access another customer's private vehicle battery."""
+    headers1, user1_id = _create_second_customer()
+    headers2, user2_id = _create_second_customer()
+
+    # Create a private battery assigned to Customer 1 via swap history (not in any station slot)
+    db = SessionLocal()
+    try:
+        private_bat = Battery(
+            battery_uid=f"BAT-PRIV-{uuid.uuid4().hex[:6].upper()}",
+            qr_code=f"BAAS:BATTERY:PRIV-{uuid.uuid4().hex[:6]}:v1",
+            manufacturer="LithionPower",
+            model_name="LithionPrivate",
+            battery_type="LFP_48V_30AH",
+            capacity_kwh=1.44,
+            nominal_voltage=48.0,
+            manufacture_date=datetime(2024, 1, 1, tzinfo=timezone.utc),
+            warranty_expiry=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            soh=98.0,
+            soc=85.0,
+            charge_cycles=12,
+            status=BatteryStatus.IN_USE,
+            is_active=True,
+        )
+        db.add(private_bat)
+        db.flush()
+
+        swap = SwapHistory(
+            customer_id=user1_id,
+            station_id=1,
+            battery_given_id=private_bat.id,
+            battery_given_soc=85.0,
+            swap_started_at=datetime.now(timezone.utc),
+            swap_completed_at=datetime.now(timezone.utc),
+            amount_charged=80.0,
+            currency="INR",
+        )
+        db.add(swap)
+        db.commit()
+        priv_bat_uid = private_bat.battery_uid
+        priv_bat_id = private_bat.id
+    finally:
+        db.close()
+
+    # Customer 1 (owner) can access battery passport
+    c1_resp = client.get(f"/api/v1/batteries/{priv_bat_uid}", headers=headers1)
+    assert c1_resp.status_code == 200
+    assert c1_resp.json()["battery_uid"] == priv_bat_uid
+
+    # Customer 2 (unauthorized stranger) is denied with 403 Forbidden!
+    c2_resp_uid = client.get(f"/api/v1/batteries/{priv_bat_uid}", headers=headers2)
+    assert c2_resp_uid.status_code == 403
+    assert "access denied" in c2_resp_uid.json()["detail"].lower()
+
+    c2_resp_id = client.get(f"/api/v1/batteries/{priv_bat_id}", headers=headers2)
+    assert c2_resp_id.status_code == 403
+
+    c2_resp_telem = client.get(f"/api/v1/batteries/{priv_bat_uid}/telemetry", headers=headers2)
+    assert c2_resp_telem.status_code == 403
+
+    c2_resp_alerts = client.get(f"/api/v1/batteries/{priv_bat_uid}/alerts", headers=headers2)
+    assert c2_resp_alerts.status_code == 403
+
+
 # ── 5. Reservations & Concurrency Protection ──────────────────────────────────
 
 def test_reservation_lifecycle():
@@ -320,6 +384,58 @@ def test_reservation_lifecycle():
     # 7. Capacity should be restored
     avail_cancelled = client.get(f"/api/v1/stations/{st_id}/availability", headers=headers).json()
     assert avail_cancelled["available_capacity"] == cap_before
+
+
+def test_reservation_slot_capacity_independence():
+    """Verify that reservations for tomorrow do not decrement today's instantaneous slot capacity."""
+    headers, _ = _create_second_customer()
+    veh = client.post(
+        "/api/v1/customers/me/vehicles",
+        headers=headers,
+        json={
+            "make": "Ather",
+            "model": "450X",
+            "year": 2024,
+            "license_plate": f"KA04{uuid.uuid4().hex[:4].upper()}",
+            "battery_type": "LFP_48V_30AH",
+            "battery_capacity_kwh": 3.7,
+            "is_primary": True,
+        },
+    ).json()
+
+    station = _get_available_station(headers, min_capacity=1)
+    st_id = station["id"]
+
+    now = datetime.now(timezone.utc)
+    avail_now = client.get(f"/api/v1/stations/{st_id}/availability", headers=headers).json()
+    cap_now = avail_now["available_capacity"]
+
+    # Book for TOMORROW (+24h)
+    tomorrow_time = now + timedelta(hours=24)
+    res_tomorrow = client.post(
+        "/api/v1/reservations",
+        headers=headers,
+        json={
+            "station_id": st_id,
+            "vehicle_id": veh["id"],
+            "scheduled_time": tomorrow_time.isoformat(),
+        },
+    )
+    assert res_tomorrow.status_code == 201
+
+    # Live capacity for TODAY should NOT be reduced by tomorrow's booking
+    avail_now_after = client.get(f"/api/v1/stations/{st_id}/availability", headers=headers).json()
+    assert avail_now_after["available_capacity"] == cap_now
+
+    # But checking availability specifically for tomorrow's target_time reflects the booking
+    target_iso = tomorrow_time.strftime("%Y-%m-%dT%H:%M:%SZ")
+    avail_tomorrow_resp = client.get(
+        f"/api/v1/stations/{st_id}/availability?target_time={target_iso}",
+        headers=headers,
+    )
+    assert avail_tomorrow_resp.status_code == 200
+    avail_tomorrow = avail_tomorrow_resp.json()
+    assert avail_tomorrow["available_capacity"] == cap_now - 1
 
 
 def test_reservation_incompatible_battery_type():
@@ -591,6 +707,7 @@ def test_payment_idempotency():
     headers, _ = _create_second_customer()
     plans = client.get("/api/v1/subscriptions/plans", headers=headers).json()
     plan_id = plans[0]["id"]
+    other_plan_id = plans[1]["id"]
     idemp_key = f"IDEMP-{uuid.uuid4().hex}"
 
     # First attempt
@@ -602,7 +719,7 @@ def test_payment_idempotency():
     assert resp1.status_code == 201
     txn1 = resp1.json()
 
-    # Second attempt with same idempotency key
+    # Second attempt with same idempotency key and identical payload -> Returns identical transaction
     resp2 = client.post(
         "/api/v1/subscriptions/subscribe",
         headers=headers,
@@ -610,10 +727,61 @@ def test_payment_idempotency():
     )
     assert resp2.status_code == 201
     txn2 = resp2.json()
-
-    # Must return identical transaction
     assert txn1["id"] == txn2["id"]
     assert txn1["gateway_reference"] == txn2["gateway_reference"]
+
+    # Reusing same idempotency key with DIFFERENT payload -> 409 Conflict
+    resp3 = client.post(
+        "/api/v1/subscriptions/subscribe",
+        headers=headers,
+        json={"plan_id": other_plan_id, "idempotency_key": idemp_key},
+    )
+    assert resp3.status_code == 409
+    assert "different request parameters" in resp3.json()["detail"].lower()
+
+    # Cross-endpoint reuse (using same key in pay-per-swap) -> 409 Conflict
+    resp4 = client.post(
+        "/api/v1/subscriptions/pay-per-swap",
+        headers=headers,
+        json={"reservation_id": 9999, "idempotency_key": idemp_key},
+    )
+    assert resp4.status_code == 409
+    assert "different request parameters" in resp4.json()["detail"].lower()
+
+
+def test_concurrent_subscriptions_race_prevention():
+    """Verify that concurrent subscription requests serialize and never create duplicate active subscriptions."""
+    import threading
+    headers, user_id = _create_second_customer()
+    plans = client.get("/api/v1/subscriptions/plans", headers=headers).json()
+    plan_id = plans[0]["id"]
+
+    results = []
+    def do_subscribe(worker_id):
+        r = client.post(
+            "/api/v1/subscriptions/subscribe",
+            headers=headers,
+            json={"plan_id": plan_id, "idempotency_key": f"RACE-{worker_id}-{uuid.uuid4().hex[:6]}"},
+        )
+        results.append((worker_id, r.status_code))
+
+    t1 = threading.Thread(target=do_subscribe, args=(1,))
+    t2 = threading.Thread(target=do_subscribe, args=(2,))
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+
+    # Verify database has at most ONE active subscription for this user
+    db = SessionLocal()
+    try:
+        active_subs = db.query(UserSubscription).filter(
+            UserSubscription.user_id == user_id,
+            UserSubscription.is_active == True,
+        ).all()
+        assert len(active_subs) == 1, f"Expected 1 active subscription, found {len(active_subs)}"
+    finally:
+        db.close()
 
 
 def test_pay_per_swap_simulation():

@@ -158,16 +158,16 @@ To run a specific test suite:
 ### Swap Stations & Availability
 - `GET /api/v1/stations` — List active stations with live available capacity metrics
 - `GET /api/v1/stations/{id}` — View station details
-- `GET /api/v1/stations/{id}/availability` — Slot-by-slot inventory breakdown with battery UID & SOC
+- `GET /api/v1/stations/{id}/availability` — Slot-by-slot inventory breakdown with battery UID & SOC (supports optional `?target_time=` for slot-specific capacity)
 
 ### Battery Passport & Telemetry
-- `GET /api/v1/batteries/{identifier}` — Battery passport by UID (e.g. `BAT-0001`) or ID
-- `GET /api/v1/batteries/{identifier}/telemetry` — Time-series telemetry records (SOC, SOH, V, I, Temp)
+- `GET /api/v1/batteries/{identifier}` — Battery passport by UID (e.g. `BAT-0001`) or ID (authorized for owner's vehicle/swap or station inventory; prevents cross-customer IDOR)
+- `GET /api/v1/batteries/{identifier}/telemetry` — Time-series telemetry records (SOC, SOH, V, I, Temp) with customer authorization
 - `GET /api/v1/batteries/{identifier}/alerts` — Active/historical safety alerts
 - `GET /api/v1/batteries/my/current` — Passport of battery installed in customer's EV from last swap
 
 ### Reservations (Atomic & Capacity-Locked)
-- `POST  /api/v1/reservations` — Atomically book station capacity (`SELECT ... FOR UPDATE`)
+- `POST  /api/v1/reservations` — Atomically book station capacity for a time slot (`SELECT ... FOR UPDATE` with interval overlap tracking and auto-expiry)
 - `GET   /api/v1/reservations` — List customer's reservations (optional `?status=` filter)
 - `GET   /api/v1/reservations/{id}` — View reservation details
 - `POST  /api/v1/reservations/{id}/cancel` — Cancel active reservation (restores capacity)
@@ -179,8 +179,8 @@ To run a specific test suite:
 - `GET  /api/v1/subscriptions/plans` — List active subscription plans
 - `GET  /api/v1/subscriptions/my` — Active subscription with remaining swap count
 - `GET  /api/v1/subscriptions/history` — Customer's subscription purchase history
-- `POST /api/v1/subscriptions/subscribe` — Purchase subscription (simulated payment with failure & idempotency support)
-- `POST /api/v1/subscriptions/pay-per-swap` — Simulated payment for single reservation
+- `POST /api/v1/subscriptions/subscribe` — Purchase subscription (simulated payment with failure, idempotency payload validation, and concurrent race serialization)
+- `POST /api/v1/subscriptions/pay-per-swap` — Simulated payment for single reservation with duplicate and mismatch protection
 - `GET  /api/v1/subscriptions/transactions` — Payment history and transaction receipts
 - `GET  /api/v1/transactions/me` — Customer transaction ledger (alias)
 

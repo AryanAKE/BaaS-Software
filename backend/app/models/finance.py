@@ -7,7 +7,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean, DateTime, Enum, Float, ForeignKey,
-    Integer, String, Text, func,
+    Index, Integer, String, Text, func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -80,6 +80,15 @@ class UserSubscription(Base):
     user: Mapped["User"] = relationship("User", back_populates="subscriptions")
     plan: Mapped["SubscriptionPlan"] = relationship("SubscriptionPlan", back_populates="subscribers")
 
+    __table_args__ = (
+        Index(
+            "uq_user_active_subscription",
+            "user_id",
+            unique=True,
+            postgresql_where=(is_active == True),
+        ),
+    )
+
     def __repr__(self) -> str:
         return f"<UserSubscription id={self.id} user={self.user_id} plan={self.plan_id} active={self.is_active}>"
 
@@ -106,6 +115,7 @@ class Transaction(Base):
     # Simulated payment gateway reference
     gateway_reference: Mapped[str | None] = mapped_column(String(100))
     idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     failure_reason: Mapped[str | None] = mapped_column(String(200))
 
     created_at: Mapped[datetime] = mapped_column(

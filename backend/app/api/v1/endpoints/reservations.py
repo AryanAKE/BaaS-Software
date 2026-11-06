@@ -181,7 +181,27 @@ def create_reservation(
             detail=f"Station does not support battery type '{vehicle.battery_type}'. Supported types: {supported}",
         )
 
-    # 5. Check available batteries in slots
+    # 5. Determine slot timing
+    now = datetime.now(timezone.utc)
+    if body.scheduled_time:
+        scheduled = body.scheduled_time
+        if scheduled.tzinfo is None:
+            scheduled = scheduled.replace(tzinfo=timezone.utc)
+        if scheduled < now - timedelta(minutes=5):
+            scheduled = now + timedelta(minutes=15)
+    else:
+        scheduled = now + timedelta(minutes=30)
+
+    expires_at = scheduled + timedelta(hours=RESERVATION_EXPIRY_HOURS)
+
+    # Auto-expire stale pending/confirmed reservations whose expiry window has elapsed
+    db.query(Reservation).filter(
+        Reservation.station_id == body.station_id,
+        Reservation.status.in_([ReservationStatus.PENDING, ReservationStatus.CONFIRMED]),
+        Reservation.expires_at <= now,
+    ).update({"status": ReservationStatus.EXPIRED}, synchronize_session=False)
+
+    # 6. Check available batteries in physical slots
     ready_slots_count = (
         db.query(func.count(StationSlot.id))
         .filter(
@@ -192,25 +212,28 @@ def create_reservation(
         or 0
     )
 
-    # 6. Count currently active reservations for this station
-    active_reservations_count = (
+    # 7. Count active reservations whose time slot window overlaps with requested [scheduled, expires_at]
+    overlapping_reservations_count = (
         db.query(func.count(Reservation.id))
         .filter(
             Reservation.station_id == body.station_id,
             Reservation.status.in_([ReservationStatus.PENDING, ReservationStatus.CONFIRMED, ReservationStatus.CHECKED_IN]),
+            Reservation.expires_at > now,
+            Reservation.scheduled_time < expires_at,
+            Reservation.expires_at > scheduled,
         )
         .scalar()
         or 0
     )
 
-    available_capacity = ready_slots_count - active_reservations_count
+    available_capacity = ready_slots_count - overlapping_reservations_count
     if available_capacity <= 0:
         raise HTTPException(
             status_code=409,
-            detail="Station capacity fully reserved. No available slots remain for this time window.",
+            detail="Station capacity fully reserved for this time slot. Please choose another time or station.",
         )
 
-    # 7. Price and notes calculation based on subscription
+    # 8. Price and notes calculation based on subscription
     active_sub = current_user.active_subscription
     if active_sub and (active_sub.plan.swaps_included == 0 or active_sub.swaps_used < active_sub.plan.swaps_included):
         price_amount = 0.0
@@ -226,19 +249,6 @@ def create_reservation(
 
     if body.notes:
         notes = f"{notes} | {body.notes.strip()}"
-
-    # 8. Timing
-    now = datetime.now(timezone.utc)
-    if body.scheduled_time:
-        scheduled = body.scheduled_time
-        if scheduled.tzinfo is None:
-            scheduled = scheduled.replace(tzinfo=timezone.utc)
-        if scheduled < now - timedelta(minutes=5):
-            scheduled = now + timedelta(minutes=15)
-    else:
-        scheduled = now + timedelta(minutes=30)
-
-    expires_at = scheduled + timedelta(hours=RESERVATION_EXPIRY_HOURS)
 
     # 9. Create reservation
     reservation = Reservation(

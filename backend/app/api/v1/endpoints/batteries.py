@@ -6,7 +6,7 @@ GET /batteries/{identifier}/alerts    — Safety alerts for this battery
 GET /batteries/my/current             — Battery currently in customer's vehicle (from last swap)
 """
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
@@ -15,7 +15,8 @@ from app.api.v1.deps import get_current_user, require_customer
 from app.models.battery import Battery, BatteryTelemetry, BatteryStatus
 from app.models.safety import SafetyAlert
 from app.models.reservation import SwapHistory
-from app.models.user import User
+from app.models.station import StationSlot, SlotStatus
+from app.models.user import User, UserRole
 
 router = APIRouter()
 
@@ -78,6 +79,48 @@ def _find_battery(db: Session, identifier: str) -> Battery | None:
     return db.query(Battery).filter(Battery.battery_uid == identifier).first()
 
 
+def _verify_battery_access(db: Session, battery: Battery, user: User) -> None:
+    """
+    Enforce customer ownership and authorization for battery passport and telemetry.
+    - OPERATOR and ADMIN have global access to all batteries.
+    - CUSTOMER has access if:
+        a) The battery is associated with the customer's vehicle / completed swap history, OR
+        b) The battery is currently located in a station slot (AVAILABLE, CHARGING, RESERVED).
+    - If the battery is installed in another customer's vehicle, access is forbidden.
+    """
+    if user.role in (UserRole.OPERATOR, UserRole.ADMIN):
+        return
+
+    # Check customer swap history
+    user_swapped = (
+        db.query(SwapHistory.id)
+        .filter(
+            SwapHistory.customer_id == user.id,
+            (SwapHistory.battery_given_id == battery.id) | (SwapHistory.battery_returned_id == battery.id),
+        )
+        .first()
+    )
+    if user_swapped:
+        return
+
+    # Check if the battery is currently stationed in a rack slot (inventory discovery)
+    station_slot = (
+        db.query(StationSlot.id)
+        .filter(
+            StationSlot.battery_id == battery.id,
+            StationSlot.status.in_([SlotStatus.AVAILABLE, SlotStatus.CHARGING, SlotStatus.RESERVED]),
+        )
+        .first()
+    )
+    if station_slot:
+        return
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Access denied: You do not have permission to view this battery's records.",
+    )
+
+
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 @router.get("/my/current", response_model=BatteryPassportOut)
@@ -111,12 +154,13 @@ def get_my_current_battery(
 def get_battery_passport(
     identifier: str,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     """Retrieve battery passport details by battery UID (e.g. BAT-0001) or ID."""
     battery = _find_battery(db, identifier)
     if not battery:
         raise HTTPException(status_code=404, detail=f"Battery '{identifier}' not found")
+    _verify_battery_access(db, battery, current_user)
     return battery
 
 
@@ -125,12 +169,13 @@ def get_battery_telemetry(
     identifier: str,
     limit: int = Query(50, ge=1, le=500),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     """Get time-series telemetry records for a battery (newest first)."""
     battery = _find_battery(db, identifier)
     if not battery:
         raise HTTPException(status_code=404, detail=f"Battery '{identifier}' not found")
+    _verify_battery_access(db, battery, current_user)
 
     records = (
         db.query(BatteryTelemetry)
@@ -147,12 +192,13 @@ def get_battery_alerts(
     identifier: str,
     active_only: bool = True,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     """Get safety alerts for a battery."""
     battery = _find_battery(db, identifier)
     if not battery:
         raise HTTPException(status_code=404, detail=f"Battery '{identifier}' not found")
+    _verify_battery_access(db, battery, current_user)
 
     query = db.query(SafetyAlert).filter(SafetyAlert.battery_id == battery.id)
     if active_only:

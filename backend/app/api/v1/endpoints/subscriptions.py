@@ -7,6 +7,8 @@ POST /subscriptions/subscribe    — Purchase subscription (simulated payment wi
 POST /subscriptions/pay-per-swap — Pay-per-swap payment for a reservation
 GET  /subscriptions/transactions — Customer's transaction history
 """
+import hashlib
+import json
 import uuid
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -80,12 +82,19 @@ class TransactionOut(BaseModel):
     description: str
     gateway_reference: str | None
     idempotency_key: str | None
+    request_hash: str | None = None
     failure_reason: str | None
     created_at: datetime
     model_config = {"from_attributes": True}
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
+
+def _compute_payload_hash(data: dict) -> str:
+    """Compute a deterministic SHA-256 hash of canonical request parameters."""
+    serialized = json.dumps(data, sort_keys=True, default=str)
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
 
 def _sub_to_out(sub: UserSubscription) -> SubscriptionOut:
     plan = sub.plan
@@ -173,21 +182,41 @@ def subscribe_to_plan(
     - If successful: records a SUCCESS transaction and activates the subscription.
     - Idempotency key prevents duplicate payment processing.
     """
-    # 1. Idempotency check
+    # 1. Idempotency & payload validation
+    current_payload = {
+        "action": "subscribe",
+        "plan_id": body.plan_id,
+        "simulate_failure": body.simulate_failure,
+    }
+    current_hash = _compute_payload_hash(current_payload)
+
     if body.idempotency_key:
         existing_txn = db.query(Transaction).filter(
             Transaction.user_id == current_user.id,
             Transaction.idempotency_key == body.idempotency_key.strip(),
         ).first()
         if existing_txn:
+            if existing_txn.request_hash and existing_txn.request_hash != current_hash:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Idempotency key has already been used with different request parameters.",
+                )
             return existing_txn
 
-    # 2. Validate plan
+    # 2. Lock user record exclusively to prevent concurrent active subscriptions
+    user = (
+        db.query(User)
+        .filter(User.id == current_user.id)
+        .with_for_update()
+        .first()
+    )
+
+    # 3. Validate plan
     plan = db.get(SubscriptionPlan, body.plan_id)
     if not plan or not plan.is_active:
         raise HTTPException(status_code=404, detail="Subscription plan not found or currently inactive")
 
-    # 3. Simulate payment outcome
+    # 4. Simulate payment outcome
     gateway_ref = f"SIM-{uuid.uuid4().hex[:12].upper()}"
     if body.simulate_failure:
         pay_status = TransactionStatus.FAILED
@@ -196,7 +225,7 @@ def subscribe_to_plan(
         pay_status = TransactionStatus.SUCCESS
         fail_reason = None
 
-    # 4. Record transaction
+    # 5. Record transaction
     txn = Transaction(
         user_id=current_user.id,
         transaction_type=TransactionType.SUBSCRIPTION,
@@ -205,11 +234,12 @@ def subscribe_to_plan(
         description=f"Subscription: {plan.name} ({plan.billing_cycle.value})",
         gateway_reference=gateway_ref,
         idempotency_key=body.idempotency_key.strip() if body.idempotency_key else None,
+        request_hash=current_hash if body.idempotency_key else None,
         failure_reason=fail_reason,
     )
     db.add(txn)
 
-    # 5. BUSINESS RULE: ONLY SUCCESS activates subscription
+    # 6. BUSINESS RULE: ONLY SUCCESS activates subscription
     if pay_status == TransactionStatus.SUCCESS:
         # Deactivate any existing active subscriptions for this user
         db.query(UserSubscription).filter(
@@ -251,13 +281,26 @@ def pay_per_swap(
     - Prevents double payment if reservation is already paid.
     - If simulate_failure is True: records FAILED transaction and does not update reservation.
     """
-    # 1. Idempotency check
+    # 1. Idempotency & payload validation
+    current_payload = {
+        "action": "pay_per_swap",
+        "reservation_id": body.reservation_id,
+        "amount_inr": body.amount_inr,
+        "simulate_failure": body.simulate_failure,
+    }
+    current_hash = _compute_payload_hash(current_payload)
+
     if body.idempotency_key:
         existing_txn = db.query(Transaction).filter(
             Transaction.user_id == current_user.id,
             Transaction.idempotency_key == body.idempotency_key.strip(),
         ).first()
         if existing_txn:
+            if existing_txn.request_hash and existing_txn.request_hash != current_hash:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Idempotency key has already been used with different request parameters.",
+                )
             return existing_txn
 
     # 2. Validate reservation ownership and status
@@ -303,6 +346,7 @@ def pay_per_swap(
         description=f"Pay-per-swap payment for reservation #{reservation.id}",
         gateway_reference=gateway_ref,
         idempotency_key=body.idempotency_key.strip() if body.idempotency_key else None,
+        request_hash=current_hash if body.idempotency_key else None,
         failure_reason=fail_reason,
     )
     db.add(txn)
