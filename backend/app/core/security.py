@@ -3,6 +3,7 @@ BaaS Backend — Security Utilities
 - Argon2 password hashing (SRS NFR-SEC-01)
 - JWT access & refresh token generation/verification
 """
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Any
 
@@ -44,6 +45,7 @@ def create_access_token(subject: str | int, extra: dict[str, Any] | None = None)
         "sub": str(subject),
         "iat": now,
         "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        "jti": secrets.token_hex(16),
         "type": "access",
     }
     if extra:
@@ -58,6 +60,7 @@ def create_refresh_token(subject: str | int) -> str:
         "sub": str(subject),
         "iat": now,
         "exp": now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        "jti": secrets.token_hex(16),
         "type": "refresh",
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)

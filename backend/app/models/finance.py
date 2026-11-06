@@ -63,7 +63,7 @@ class UserSubscription(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     plan_id: Mapped[int] = mapped_column(
         ForeignKey("subscription_plans.id", ondelete="RESTRICT"), nullable=False
@@ -77,7 +77,7 @@ class UserSubscription(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    user: Mapped["User"] = relationship("User", back_populates="subscription")
+    user: Mapped["User"] = relationship("User", back_populates="subscriptions")
     plan: Mapped["SubscriptionPlan"] = relationship("SubscriptionPlan", back_populates="subscribers")
 
     def __repr__(self) -> str:
@@ -105,6 +105,7 @@ class Transaction(Base):
 
     # Simulated payment gateway reference
     gateway_reference: Mapped[str | None] = mapped_column(String(100))
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     failure_reason: Mapped[str | None] = mapped_column(String(200))
 
     created_at: Mapped[datetime] = mapped_column(

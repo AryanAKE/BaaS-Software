@@ -1,29 +1,36 @@
 """
-BaaS — Station Discovery Endpoints
-GET /stations               — List stations with live availability
-GET /stations/{id}          — Station details + slot availability
-GET /stations/{id}/availability — Real-time available battery count
+BaaS — Station Discovery & Availability Endpoints
+GET /stations                   — List active stations with computed availability
+GET /stations/{id}              — Single station details
+GET /stations/{id}/availability — Real-time slot breakdown and reservation capacity
 """
+from datetime import datetime
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from pydantic import BaseModel
 from typing import List
-from datetime import datetime
 
 from app.core.database import get_db
 from app.api.v1.deps import get_current_user
 from app.models.station import Station, StationSlot, StationStatus, SlotStatus
+from app.models.battery import Battery, BatteryStatus
+from app.models.reservation import Reservation, ReservationStatus
 from app.models.user import User
 
 router = APIRouter()
 
 
-class SlotOut(BaseModel):
+# ── Schemas ───────────────────────────────────────────────────────────────────
+
+class SlotDetailOut(BaseModel):
     id: int
     slot_number: int
     status: SlotStatus
     battery_id: int | None
+    battery_uid: str | None = None
+    battery_type: str | None = None
+    battery_soc: float | None = None
     model_config = {"from_attributes": True}
 
 
@@ -39,13 +46,35 @@ class StationOut(BaseModel):
     total_slots: int
     supported_battery_types: list[str]
     image_url: str | None
-    available_batteries: int   # computed — batteries ready for swap
-    charging_batteries: int    # computed — batteries currently charging
+    available_batteries: int   # batteries currently charged and ready in rack
+    charging_batteries: int    # batteries currently charging in rack
+    active_reservations: int   # reservations currently holding capacity
+    available_capacity: int    # net remaining capacity available for new bookings
     updated_at: datetime
     model_config = {"from_attributes": True}
 
 
-def _compute_availability(station: Station, db: Session) -> dict:
+class StationAvailabilityOut(BaseModel):
+    station_id: int
+    station_name: str
+    station_status: StationStatus
+    total_slots: int
+    supported_battery_types: list[str]
+    available_batteries: int
+    charging_batteries: int
+    active_reservations: int
+    available_capacity: int
+    reserved_slots: int
+    empty_slots: int
+    fault_slots: int
+    slots: list[SlotDetailOut]
+
+
+# ── Helper Functions ──────────────────────────────────────────────────────────
+
+def _compute_station_metrics(station: Station, db: Session) -> dict:
+    """Compute real-time inventory counts and available capacity for a station."""
+    # Count slots by status
     counts = (
         db.query(StationSlot.status, func.count(StationSlot.id))
         .filter(StationSlot.station_id == station.id)
@@ -53,14 +82,36 @@ def _compute_availability(station: Station, db: Session) -> dict:
         .all()
     )
     status_map = {s: c for s, c in counts}
+
+    available_batteries = status_map.get(SlotStatus.AVAILABLE, 0)
+    charging_batteries = status_map.get(SlotStatus.CHARGING, 0)
+
+    # Count active reservations holding capacity at this station
+    active_reservations = (
+        db.query(func.count(Reservation.id))
+        .filter(
+            Reservation.station_id == station.id,
+            Reservation.status.in_([ReservationStatus.PENDING, ReservationStatus.CONFIRMED, ReservationStatus.CHECKED_IN]),
+        )
+        .scalar()
+        or 0
+    )
+
+    available_capacity = max(0, available_batteries - active_reservations)
+
     return {
-        "available_batteries": status_map.get(SlotStatus.AVAILABLE, 0),
-        "charging_batteries": status_map.get(SlotStatus.CHARGING, 0),
+        "available_batteries": available_batteries,
+        "charging_batteries": charging_batteries,
+        "active_reservations": active_reservations,
+        "available_capacity": available_capacity,
+        "reserved_slots": status_map.get(SlotStatus.RESERVED, 0),
+        "empty_slots": status_map.get(SlotStatus.EMPTY, 0),
+        "fault_slots": status_map.get(SlotStatus.FAULT, 0),
     }
 
 
 def _station_to_out(station: Station, db: Session) -> StationOut:
-    avail = _compute_availability(station, db)
+    metrics = _compute_station_metrics(station, db)
     return StationOut(
         id=station.id,
         name=station.name,
@@ -73,31 +124,46 @@ def _station_to_out(station: Station, db: Session) -> StationOut:
         total_slots=station.total_slots,
         supported_battery_types=[t.strip() for t in station.supported_battery_types.split(",") if t.strip()],
         image_url=station.image_url,
-        available_batteries=avail["available_batteries"],
-        charging_batteries=avail["charging_batteries"],
+        available_batteries=metrics["available_batteries"],
+        charging_batteries=metrics["charging_batteries"],
+        active_reservations=metrics["active_reservations"],
+        available_capacity=metrics["available_capacity"],
         updated_at=station.updated_at,
     )
 
+
+# ── Endpoints ─────────────────────────────────────────────────────────────────
 
 @router.get("", response_model=list[StationOut])
 def list_stations(
     city: str | None = None,
     battery_type: str | None = None,
     min_available: int = Query(0, ge=0),
+    status: StationStatus | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    """List all active stations with live availability counts."""
-    query = db.query(Station).filter(Station.status == StationStatus.ACTIVE)
-    if city:
-        query = query.filter(Station.city.ilike(f"%{city}%"))
-    if battery_type:
-        query = query.filter(Station.supported_battery_types.ilike(f"%{battery_type}%"))
+    """
+    List stations with dynamic database-driven availability metrics.
+    Optionally filter by city, supported battery type, minimum available capacity, or status.
+    """
+    query = db.query(Station)
+    if status is not None:
+        query = query.filter(Station.status == status)
+    else:
+        query = query.filter(Station.status == StationStatus.ACTIVE)
 
-    stations = query.all()
+    if city:
+        query = query.filter(Station.city.ilike(f"%{city.strip()}%"))
+    if battery_type:
+        query = query.filter(Station.supported_battery_types.ilike(f"%{battery_type.strip()}%"))
+
+    stations = query.order_by(Station.name.asc()).all()
     result = [_station_to_out(s, db) for s in stations]
+
     if min_available > 0:
-        result = [s for s in result if s.available_batteries >= min_available]
+        result = [s for s in result if s.available_capacity >= min_available]
+
     return result
 
 
@@ -107,36 +173,63 @@ def get_station(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
+    """View details of a specific station."""
     station = db.get(Station, station_id)
     if not station:
         raise HTTPException(status_code=404, detail="Station not found")
     return _station_to_out(station, db)
 
 
-@router.get("/{station_id}/availability")
+@router.get("/{station_id}/availability", response_model=StationAvailabilityOut)
 def get_station_availability(
     station_id: int,
-    battery_type: str | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    """Get detailed slot availability, optionally filtered by battery type."""
+    """
+    Get full slot-by-slot inventory breakdown and capacity details for a station.
+    """
     station = db.get(Station, station_id)
     if not station:
         raise HTTPException(status_code=404, detail="Station not found")
 
-    slots_query = db.query(StationSlot).filter(StationSlot.station_id == station_id)
-    slots = slots_query.all()
+    metrics = _compute_station_metrics(station, db)
 
-    avail = _compute_availability(station, db)
-    return {
-        "station_id": station_id,
-        "station_name": station.name,
-        "station_status": station.status,
-        "total_slots": station.total_slots,
-        "supported_battery_types": [t.strip() for t in station.supported_battery_types.split(",") if t.strip()],
-        **avail,
-        "reserved_slots": sum(1 for s in slots if s.status == SlotStatus.RESERVED),
-        "empty_slots": sum(1 for s in slots if s.status == SlotStatus.EMPTY),
-        "fault_slots": sum(1 for s in slots if s.status == SlotStatus.FAULT),
-    }
+    # Fetch slots with battery details
+    slots = (
+        db.query(StationSlot)
+        .filter(StationSlot.station_id == station_id)
+        .order_by(StationSlot.slot_number.asc())
+        .all()
+    )
+
+    slot_list: list[SlotDetailOut] = []
+    for slot in slots:
+        bat = slot.battery
+        slot_list.append(
+            SlotDetailOut(
+                id=slot.id,
+                slot_number=slot.slot_number,
+                status=slot.status,
+                battery_id=slot.battery_id,
+                battery_uid=bat.battery_uid if bat else None,
+                battery_type=bat.battery_type if bat else None,
+                battery_soc=bat.soc if bat else None,
+            )
+        )
+
+    return StationAvailabilityOut(
+        station_id=station.id,
+        station_name=station.name,
+        station_status=station.status,
+        total_slots=station.total_slots,
+        supported_battery_types=[t.strip() for t in station.supported_battery_types.split(",") if t.strip()],
+        available_batteries=metrics["available_batteries"],
+        charging_batteries=metrics["charging_batteries"],
+        active_reservations=metrics["active_reservations"],
+        available_capacity=metrics["available_capacity"],
+        reserved_slots=metrics["reserved_slots"],
+        empty_slots=metrics["empty_slots"],
+        fault_slots=metrics["fault_slots"],
+        slots=slot_list,
+    )

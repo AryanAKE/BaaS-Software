@@ -1,8 +1,9 @@
 """
 BaaS — Battery Passport & Telemetry Endpoints
-GET /batteries/{uid}                — Battery passport details
-GET /batteries/{uid}/telemetry      — Recent telemetry records
-GET /batteries/{uid}/alerts         — Active safety alerts for this battery
+GET /batteries/{identifier}           — Battery passport details (by UID or ID)
+GET /batteries/{identifier}/telemetry — Recent telemetry records
+GET /batteries/{identifier}/alerts    — Safety alerts for this battery
+GET /batteries/my/current             — Battery currently in customer's vehicle (from last swap)
 """
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -10,13 +11,16 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
 from app.core.database import get_db
-from app.api.v1.deps import get_current_user
+from app.api.v1.deps import get_current_user, require_customer
 from app.models.battery import Battery, BatteryTelemetry, BatteryStatus
 from app.models.safety import SafetyAlert
+from app.models.reservation import SwapHistory
 from app.models.user import User
 
 router = APIRouter()
 
+
+# ── Schemas ───────────────────────────────────────────────────────────────────
 
 class BatteryPassportOut(BaseModel):
     id: int
@@ -33,6 +37,7 @@ class BatteryPassportOut(BaseModel):
     soc: float
     charge_cycles: int
     status: BatteryStatus
+    is_active: bool
     updated_at: datetime
     model_config = {"from_attributes": True, "protected_namespaces": ()}
 
@@ -62,30 +67,70 @@ class AlertOut(BaseModel):
     model_config = {"from_attributes": True, "protected_namespaces": ()}
 
 
-@router.get("/{battery_uid}", response_model=BatteryPassportOut)
-def get_battery_passport(
-    battery_uid: str,
+# ── Helper ────────────────────────────────────────────────────────────────────
+
+def _find_battery(db: Session, identifier: str) -> Battery | None:
+    """Find battery by battery_uid or numeric ID."""
+    if identifier.isdigit():
+        bat = db.get(Battery, int(identifier))
+        if bat:
+            return bat
+    return db.query(Battery).filter(Battery.battery_uid == identifier).first()
+
+
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+
+@router.get("/my/current", response_model=BatteryPassportOut)
+def get_my_current_battery(
+    current_user: User = Depends(require_customer),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
 ):
-    """Retrieve the battery passport (permanent identity + health data)."""
-    battery = db.query(Battery).filter(Battery.battery_uid == battery_uid).first()
+    """
+    Retrieve passport of the battery currently installed in customer's EV,
+    identified from their latest completed swap operation.
+    """
+    latest_swap = (
+        db.query(SwapHistory)
+        .filter(SwapHistory.customer_id == current_user.id, SwapHistory.battery_given_id.isnot(None))
+        .order_by(SwapHistory.created_at.desc())
+        .first()
+    )
+    if not latest_swap or not latest_swap.battery_given_id:
+        raise HTTPException(
+            status_code=404,
+            detail="No swapped battery found for your account. Complete a swap at any station to register a battery.",
+        )
+
+    battery = db.get(Battery, latest_swap.battery_given_id)
     if not battery:
-        raise HTTPException(status_code=404, detail="Battery not found")
+        raise HTTPException(status_code=404, detail="Battery record not found")
     return battery
 
 
-@router.get("/{battery_uid}/telemetry", response_model=list[TelemetryOut])
+@router.get("/{identifier}", response_model=BatteryPassportOut)
+def get_battery_passport(
+    identifier: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    """Retrieve battery passport details by battery UID (e.g. BAT-0001) or ID."""
+    battery = _find_battery(db, identifier)
+    if not battery:
+        raise HTTPException(status_code=404, detail=f"Battery '{identifier}' not found")
+    return battery
+
+
+@router.get("/{identifier}/telemetry", response_model=list[TelemetryOut])
 def get_battery_telemetry(
-    battery_uid: str,
+    identifier: str,
     limit: int = Query(50, ge=1, le=500),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    """Get recent telemetry records for a battery (newest first)."""
-    battery = db.query(Battery).filter(Battery.battery_uid == battery_uid).first()
+    """Get time-series telemetry records for a battery (newest first)."""
+    battery = _find_battery(db, identifier)
     if not battery:
-        raise HTTPException(status_code=404, detail="Battery not found")
+        raise HTTPException(status_code=404, detail=f"Battery '{identifier}' not found")
 
     records = (
         db.query(BatteryTelemetry)
@@ -97,17 +142,17 @@ def get_battery_telemetry(
     return records
 
 
-@router.get("/{battery_uid}/alerts", response_model=list[AlertOut])
+@router.get("/{identifier}/alerts", response_model=list[AlertOut])
 def get_battery_alerts(
-    battery_uid: str,
+    identifier: str,
     active_only: bool = True,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
     """Get safety alerts for a battery."""
-    battery = db.query(Battery).filter(Battery.battery_uid == battery_uid).first()
+    battery = _find_battery(db, identifier)
     if not battery:
-        raise HTTPException(status_code=404, detail="Battery not found")
+        raise HTTPException(status_code=404, detail=f"Battery '{identifier}' not found")
 
     query = db.query(SafetyAlert).filter(SafetyAlert.battery_id == battery.id)
     if active_only:

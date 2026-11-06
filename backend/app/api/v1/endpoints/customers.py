@@ -1,8 +1,8 @@
 """
 BaaS — Customer & Vehicle Endpoints
-GET/PATCH /customers/me            — Profile management
-GET/POST  /customers/me/vehicles   — EV vehicle list & add
-GET/PATCH/DELETE /customers/me/vehicles/{id}
+GET/PATCH        /customers/me            — Profile management
+GET/POST         /customers/me/vehicles   — EV vehicle list & add
+GET/PATCH/DELETE /customers/me/vehicles/{id} — Single EV vehicle management
 """
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 
 from app.core.database import get_db
-from app.api.v1.deps import get_current_user, require_customer
-from app.models.user import User, Vehicle
+from app.api.v1.deps import require_customer
+from app.models.user import User, Vehicle, UserRole
+from app.models.reservation import Reservation, ReservationStatus
 
 router = APIRouter()
 
@@ -29,8 +30,10 @@ class ProfileOut(BaseModel):
     email: str
     full_name: str
     phone: str | None
-    profile_picture_url: str | None
+    role: UserRole
+    is_active: bool
     is_verified: bool
+    profile_picture_url: str | None
     created_at: datetime
     model_config = {"from_attributes": True}
 
@@ -38,11 +41,21 @@ class ProfileOut(BaseModel):
 class VehicleCreate(BaseModel):
     make: str = Field(..., min_length=1, max_length=100)
     model: str = Field(..., min_length=1, max_length=100)
-    year: int = Field(..., ge=2000, le=2030)
+    year: int = Field(..., ge=2000, le=2035)
     license_plate: str = Field(..., min_length=1, max_length=20)
     battery_type: str = Field(..., description="e.g. LFP_48V_30AH")
     battery_capacity_kwh: float = Field(..., gt=0)
     is_primary: bool = False
+
+
+class VehicleUpdate(BaseModel):
+    make: str | None = Field(None, min_length=1, max_length=100)
+    model: str | None = Field(None, min_length=1, max_length=100)
+    year: int | None = Field(None, ge=2000, le=2035)
+    license_plate: str | None = Field(None, min_length=1, max_length=20)
+    battery_type: str | None = None
+    battery_capacity_kwh: float | None = Field(None, gt=0)
+    is_primary: bool | None = None
 
 
 class VehicleOut(BaseModel):
@@ -56,13 +69,15 @@ class VehicleOut(BaseModel):
     battery_capacity_kwh: float
     is_primary: bool
     created_at: datetime
+    updated_at: datetime
     model_config = {"from_attributes": True}
 
 
-# ── Profile endpoints ─────────────────────────────────────────────────────────
+# ── Profile Endpoints ─────────────────────────────────────────────────────────
 
 @router.get("/me", response_model=ProfileOut)
 def get_profile(current_user: User = Depends(require_customer)):
+    """Retrieve authenticated customer profile."""
     return current_user
 
 
@@ -72,14 +87,16 @@ def update_profile(
     current_user: User = Depends(require_customer),
     db: Session = Depends(get_db),
 ):
+    """Update customer profile information."""
     if body.full_name is not None:
-        current_user.full_name = body.full_name
+        current_user.full_name = body.full_name.strip()
     if body.phone is not None:
-        # Check uniqueness
-        existing = db.query(User).filter(User.phone == body.phone, User.id != current_user.id).first()
+        phone_cleaned = body.phone.strip()
+        # Verify phone uniqueness
+        existing = db.query(User).filter(User.phone == phone_cleaned, User.id != current_user.id).first()
         if existing:
-            raise HTTPException(status_code=400, detail="Phone already in use")
-        current_user.phone = body.phone
+            raise HTTPException(status_code=400, detail="Phone number is already in use by another account")
+        current_user.phone = phone_cleaned
     if body.profile_picture_url is not None:
         current_user.profile_picture_url = body.profile_picture_url
 
@@ -88,11 +105,20 @@ def update_profile(
     return current_user
 
 
-# ── Vehicle endpoints ─────────────────────────────────────────────────────────
+# ── Vehicle Endpoints ─────────────────────────────────────────────────────────
 
 @router.get("/me/vehicles", response_model=list[VehicleOut])
-def list_vehicles(current_user: User = Depends(require_customer), db: Session = Depends(get_db)):
-    return db.query(Vehicle).filter(Vehicle.owner_id == current_user.id).all()
+def list_vehicles(
+    current_user: User = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    """List all vehicles owned by the authenticated customer."""
+    return (
+        db.query(Vehicle)
+        .filter(Vehicle.owner_id == current_user.id)
+        .order_by(Vehicle.is_primary.desc(), Vehicle.created_at.desc())
+        .all()
+    )
 
 
 @router.post("/me/vehicles", response_model=VehicleOut, status_code=status.HTTP_201_CREATED)
@@ -101,13 +127,34 @@ def add_vehicle(
     current_user: User = Depends(require_customer),
     db: Session = Depends(get_db),
 ):
-    # If new vehicle is primary, demote existing primary
-    if body.is_primary:
+    """Register a new vehicle for the authenticated customer."""
+    # Check duplicate license plate
+    existing_plate = db.query(Vehicle).filter(
+        Vehicle.license_plate == body.license_plate.strip().upper(),
+        Vehicle.owner_id == current_user.id,
+    ).first()
+    if existing_plate:
+        raise HTTPException(status_code=400, detail="You already have a vehicle registered with this license plate")
+
+    # If first vehicle or is_primary requested, handle primary flag
+    has_vehicles = db.query(Vehicle).filter(Vehicle.owner_id == current_user.id).count() > 0
+    make_primary = body.is_primary or not has_vehicles
+
+    if make_primary:
         db.query(Vehicle).filter(
             Vehicle.owner_id == current_user.id, Vehicle.is_primary == True
         ).update({"is_primary": False})
 
-    vehicle = Vehicle(owner_id=current_user.id, **body.model_dump())
+    vehicle = Vehicle(
+        owner_id=current_user.id,
+        make=body.make.strip(),
+        model=body.model.strip(),
+        year=body.year,
+        license_plate=body.license_plate.strip().upper(),
+        battery_type=body.battery_type.strip(),
+        battery_capacity_kwh=body.battery_capacity_kwh,
+        is_primary=make_primary,
+    )
     db.add(vehicle)
     db.commit()
     db.refresh(vehicle)
@@ -120,30 +167,54 @@ def get_vehicle(
     current_user: User = Depends(require_customer),
     db: Session = Depends(get_db),
 ):
+    """View details of a specific vehicle owned by the customer."""
     v = db.query(Vehicle).filter(Vehicle.id == vehicle_id, Vehicle.owner_id == current_user.id).first()
     if not v:
-        raise HTTPException(status_code=404, detail="Vehicle not found")
+        raise HTTPException(status_code=404, detail="Vehicle not found or does not belong to you")
     return v
 
 
 @router.patch("/me/vehicles/{vehicle_id}", response_model=VehicleOut)
 def update_vehicle(
     vehicle_id: int,
-    body: VehicleCreate,
+    body: VehicleUpdate,
     current_user: User = Depends(require_customer),
     db: Session = Depends(get_db),
 ):
+    """Update details of an owned vehicle (supports partial updates)."""
     v = db.query(Vehicle).filter(Vehicle.id == vehicle_id, Vehicle.owner_id == current_user.id).first()
     if not v:
-        raise HTTPException(status_code=404, detail="Vehicle not found")
+        raise HTTPException(status_code=404, detail="Vehicle not found or does not belong to you")
 
-    if body.is_primary:
+    if body.license_plate is not None:
+        plate = body.license_plate.strip().upper()
+        existing = db.query(Vehicle).filter(
+            Vehicle.license_plate == plate,
+            Vehicle.owner_id == current_user.id,
+            Vehicle.id != vehicle_id,
+        ).first()
+        if existing:
+            raise HTTPException(status_code=400, detail="Another vehicle with this license plate already exists")
+        v.license_plate = plate
+
+    if body.is_primary is True:
         db.query(Vehicle).filter(
             Vehicle.owner_id == current_user.id, Vehicle.is_primary == True, Vehicle.id != vehicle_id
         ).update({"is_primary": False})
+        v.is_primary = True
+    elif body.is_primary is False:
+        v.is_primary = False
 
-    for field, value in body.model_dump().items():
-        setattr(v, field, value)
+    if body.make is not None:
+        v.make = body.make.strip()
+    if body.model is not None:
+        v.model = body.model.strip()
+    if body.year is not None:
+        v.year = body.year
+    if body.battery_type is not None:
+        v.battery_type = body.battery_type.strip()
+    if body.battery_capacity_kwh is not None:
+        v.battery_capacity_kwh = body.battery_capacity_kwh
 
     db.commit()
     db.refresh(v)
@@ -156,8 +227,21 @@ def delete_vehicle(
     current_user: User = Depends(require_customer),
     db: Session = Depends(get_db),
 ):
+    """Delete an owned vehicle. Rejects if vehicle has active reservations."""
     v = db.query(Vehicle).filter(Vehicle.id == vehicle_id, Vehicle.owner_id == current_user.id).first()
     if not v:
-        raise HTTPException(status_code=404, detail="Vehicle not found")
+        raise HTTPException(status_code=404, detail="Vehicle not found or does not belong to you")
+
+    # Check for active reservations
+    active_res = db.query(Reservation).filter(
+        Reservation.vehicle_id == vehicle_id,
+        Reservation.status.in_([ReservationStatus.PENDING, ReservationStatus.CONFIRMED, ReservationStatus.CHECKED_IN]),
+    ).first()
+    if active_res:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot delete vehicle with active reservation #{active_res.id}. Please cancel or complete it first.",
+        )
+
     db.delete(v)
     db.commit()

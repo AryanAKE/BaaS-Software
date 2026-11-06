@@ -45,10 +45,24 @@ class User(Base):
     # Relationships
     vehicles: Mapped[list["Vehicle"]] = relationship("Vehicle", back_populates="owner", cascade="all, delete-orphan")
     reservations: Mapped[list["Reservation"]] = relationship("Reservation", back_populates="customer")
-    subscription: Mapped["UserSubscription | None"] = relationship("UserSubscription", back_populates="user", uselist=False)
+    subscriptions: Mapped[list["UserSubscription"]] = relationship(
+        "UserSubscription", back_populates="user", cascade="all, delete-orphan", order_by="UserSubscription.created_at.desc()"
+    )
     transactions: Mapped[list["Transaction"]] = relationship("Transaction", back_populates="user")
     refresh_tokens: Mapped[list["RefreshToken"]] = relationship("RefreshToken", back_populates="user", cascade="all, delete-orphan")
     swap_history: Mapped[list["SwapHistory"]] = relationship("SwapHistory", back_populates="customer")
+
+    @property
+    def active_subscription(self) -> "UserSubscription | None":
+        for sub in self.subscriptions:
+            if sub.is_active:
+                return sub
+        return None
+
+    @property
+    def subscription(self) -> "UserSubscription | None":
+        """Backward-compatible accessor for active subscription."""
+        return self.active_subscription
 
     def __repr__(self) -> str:
         return f"<User id={self.id} email={self.email} role={self.role}>"
