@@ -14,14 +14,17 @@ interface ReservationCardProps {
   reservation: Reservation;
   onCancel?: (id: number) => void;
   isCancelling?: boolean;
+  cancelling?: boolean;
 }
 
 export const ReservationCard: React.FC<ReservationCardProps> = ({
   reservation,
   onCancel,
   isCancelling = false,
+  cancelling = false,
 }) => {
   const { colors } = useTheme();
+  const activeCancelling = isCancelling || cancelling;
 
   const isCancellable =
     reservation.status === 'CONFIRMED' || reservation.status === 'PENDING';
@@ -93,12 +96,12 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
           <TouchableOpacity
             style={[styles.cancelBtn, { borderColor: colors.border }]}
             onPress={handleCancelPress}
-            disabled={isCancelling}
+            disabled={activeCancelling}
             activeOpacity={0.7}
           >
             <Ionicons name="close-circle-outline" size={14} color={colors.danger} />
             <Text style={[styles.cancelBtnText, { color: colors.danger }]}>
-              {isCancelling ? 'Cancelling...' : 'Cancel Booking'}
+              {activeCancelling ? 'Cancelling...' : 'Cancel Booking'}
             </Text>
           </TouchableOpacity>
         </View>

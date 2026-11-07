@@ -1,14 +1,15 @@
 /**
  * BaaS Customer Mobile — Home Overview Tab
  * Visual style inspired by high-end modern EV automotive reference:
- * - Vehicle selector header with notification bell.
- * - Hero section featuring the iconic vertical battery capsule and vehicle identity.
- * - 2-column automotive metric tiles (Range Est., Energy Pack).
- * - Action-oriented quick buttons (capsule pills).
- * - Subscription summary with remaining swaps badge.
- * - Nearby stations preview with distance/time pills and direct action capsules.
- * - Recent activity snapshot.
- * Modern Organic EV design (AMOLED Pure Black & Clean White).
+ * - Refined customer & vehicle selector header with profile badge and notifications.
+ * - Hero automotive stage featuring the sleek EV silhouette with floating micro-tags.
+ * - Connected vehicle quick controls dock (Lock, Climate, Lights, Horn, Preheat).
+ * - High-priority battery section with segmented bar meter, percentage, and estimated range.
+ * - Asymmetric energy & route cards (mini route preview + high-contrast carbon energy tile).
+ * - Active subscription status with remaining swaps capsule badge.
+ * - Visually prominent nearby station card with direct native maps directions and booking.
+ * - Compact recent activity timeline snippet.
+ * AMOLED Pure Black (#000000) & Clean White (#FFFFFF).
  */
 import React from 'react';
 import {
@@ -28,8 +29,9 @@ import { useRouter } from 'expo-router';
 import { useTheme } from '../../src/context/ThemeContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { useDashboardData } from '../../src/hooks/useDashboard';
-import { BatteryGauge } from '../../src/components/BatteryGauge';
-import { StatusBadge } from '../../src/components/StatusBadge';
+import { VehicleVisual } from '../../src/components/VehicleVisual';
+import { QuickControlsDock } from '../../src/components/QuickControlsDock';
+import { BatteryBarGauge } from '../../src/components/BatteryBarGauge';
 import { SkeletonLoader } from '../../src/components/SkeletonLoader';
 import { spacing, borderRadius } from '../../src/constants/theme';
 import { Station } from '../../src/types/api';
@@ -61,18 +63,6 @@ export default function HomeScreen() {
     return 'Good evening';
   };
 
-  const formatExpires = (dateStr?: string | null) => {
-    if (!dateStr) return 'Ongoing';
-    try {
-      return new Date(dateStr).toLocaleDateString('en-IN', {
-        month: 'short',
-        day: 'numeric',
-      });
-    } catch {
-      return dateStr;
-    }
-  };
-
   const openDirections = (station: Station) => {
     const lat = station.latitude;
     const lon = station.longitude;
@@ -92,9 +82,9 @@ export default function HomeScreen() {
     reservations.find((r) => r.status === 'CONFIRMED' || r.status === 'PENDING') || reservations[0];
   const latestSwap = swaps[0];
 
-  // Estimated driving range based on SOC (approx 1 km per 1.1% on standard 3.7kWh pack)
   const socVal = battery?.soc ?? 75;
   const estimatedRangeKm = Math.round((socVal / 100) * 85);
+  const nearestStation = stations[0];
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
@@ -110,292 +100,362 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* ── 1. Top Vehicle Selector Header (Style Inspired by Reference) ────── */}
+        {/* ── 1. Refined Header Bar (Customer & Vehicle Header) ───────── */}
         <View style={styles.topHeaderBar}>
-          <TouchableOpacity
-            style={styles.vehicleSelector}
-            onPress={() => router.push('/(tabs)/account')}
-            activeOpacity={0.7}
-          >
-            <View style={styles.vehicleHeaderRow}>
-              <Text style={[styles.vehicleModelName, { color: colors.text }]}>
-                {user?.full_name ? `${user.full_name.split(' ')[0]}'s EV` : 'Ather 450X'}
+          <View style={styles.userProfileSection}>
+            <View style={[styles.avatarCircle, { backgroundColor: colors.primarySubtle }]}>
+              <Text style={[styles.avatarInitial, { color: colors.primary }]}>
+                {user?.full_name ? user.full_name.charAt(0).toUpperCase() : 'E'}
               </Text>
-              <Ionicons name="chevron-down" size={16} color={colors.primary} style={{ marginLeft: 4 }} />
+              <View style={[styles.avatarOnlineDot, { backgroundColor: colors.primary }]} />
             </View>
-            <Text style={[styles.vehiclePlateSub, { color: colors.textSecondary }]}>
-              {battery ? `${battery.model_name} • ${battery.battery_type}` : 'Active BaaS Battery Pack'}
-            </Text>
-          </TouchableOpacity>
-
-          {/* Notification / Profile Icon Badge */}
-          <TouchableOpacity
-            style={[styles.bellBadge, { backgroundColor: colors.card, borderColor: colors.border }]}
-            onPress={() => router.push('/(tabs)/activity')}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="notifications-outline" size={18} color={colors.text} />
-            {activeReservation && (
-              <View style={[styles.notificationDot, { backgroundColor: colors.primary }]} />
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* ── 2. Hero Battery Overview (Iconic Vertical Capsule) ─────────────── */}
-        {batteryLoading && isInitialLoading ? (
-          <SkeletonLoader height={120} borderRadiusValue={borderRadius.lg} style={{ marginBottom: spacing.md }} />
-        ) : (
-          <BatteryGauge battery={battery ?? null} compact />
-        )}
-
-        {/* ── 3. 2-Column Automotive Metric Tiles (Reference Inspired) ────────── */}
-        <View style={styles.twoColumnGrid}>
-          {/* Estimated Driving Range Tile */}
-          <View style={[styles.metricTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.metricTopRow}>
-              <Text style={[styles.metricLabel, { color: colors.textMuted }]}>EST. RANGE</Text>
-              <Ionicons name="speedometer-outline" size={15} color={colors.primary} />
+            <View style={styles.userTextCol}>
+              <Text style={[styles.greetingText, { color: colors.textSecondary }]}>
+                {getGreeting()},
+              </Text>
+              <Text style={[styles.customerName, { color: colors.text }]}>
+                {user?.full_name ? user.full_name.split(' ')[0] : 'EV Driver'}
+              </Text>
             </View>
-            <View style={styles.metricValRow}>
-              <Text style={[styles.metricMainNum, { color: colors.text }]}>{estimatedRangeKm}</Text>
-              <Text style={[styles.metricUnit, { color: colors.textSecondary }]}>km</Text>
-            </View>
-            <Text style={[styles.metricSubInfo, { color: colors.textSecondary }]}>
-              At current {socVal.toFixed(0)}% SOC
-            </Text>
           </View>
 
-          {/* Energy Capacity Tile */}
-          <View style={[styles.metricTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.metricTopRow}>
-              <Text style={[styles.metricLabel, { color: colors.textMuted }]}>PACK ENERGY</Text>
-              <Ionicons name="battery-charging-outline" size={15} color={colors.primary} />
+          {/* Right Action Icons (Vehicle Selector & Notification Bell) */}
+          <View style={styles.headerRightActions}>
+            <TouchableOpacity
+              style={[
+                styles.vehiclePillBtn,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+              onPress={() => router.push('/(tabs)/account')}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.vehiclePillText, { color: colors.text }]}>
+                {battery?.model_name || 'Ather 450X'}
+              </Text>
+              <Ionicons name="chevron-down" size={13} color={colors.primary} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.bellBadgeBtn,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+              onPress={() => router.push('/(tabs)/activity')}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="notifications-outline" size={18} color={colors.text} />
+              {activeReservation && (
+                <View style={[styles.bellNotificationDot, { backgroundColor: colors.primary }]} />
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* ── 2. Hero Vehicle Stage (Reference 1 Inspiration) ──────────── */}
+        <VehicleVisual
+          powerKw={120}
+          nearbyKm={1.2}
+          modelName={battery?.model_name || 'Ather 450X'}
+          isCharging={battery?.status === 'CHARGING'}
+        />
+
+        {/* ── 3. Connected Vehicle Controls Dock ───────────────────────── */}
+        <QuickControlsDock />
+
+        {/* ── 4. High-Priority Battery Information Section ────────────── */}
+        {batteryLoading && isInitialLoading ? (
+          <SkeletonLoader height={110} borderRadiusValue={20} style={{ marginBottom: 12 }} />
+        ) : (
+          <BatteryBarGauge
+            soc={socVal}
+            capacityKwh={battery?.capacity_kwh ?? 3.7}
+            isCharging={battery?.status === 'CHARGING'}
+          />
+        )}
+
+        {/* ── 5. Asymmetric Composition: Route Map + Carbon Energy Tile ── */}
+        <View style={styles.asymmetricRow}>
+          {/* Left: Mini Navigation Route Map Snippet */}
+          <TouchableOpacity
+            style={[
+              styles.miniRouteCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+            onPress={() => router.push('/(tabs)/stations')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.miniRouteHeader}>
+              <Ionicons name="navigate-circle" size={16} color={colors.primary} />
+              <Text style={[styles.miniRouteTitle, { color: colors.text }]}>Route to Hub</Text>
             </View>
-            <View style={styles.metricValRow}>
-              <Text style={[styles.metricMainNum, { color: colors.text }]}>
+
+            {/* Stylized Polyline Trace */}
+            <View style={[styles.routeTraceContainer, { backgroundColor: colors.surface }]}>
+              <View style={[styles.routeDotStart, { backgroundColor: colors.primary }]} />
+              <View style={[styles.routePathLine, { borderColor: colors.primary }]} />
+              <View style={[styles.routeDotEnd, { backgroundColor: colors.text }]} />
+              <Ionicons
+                name="location-sharp"
+                size={14}
+                color={colors.primary}
+                style={styles.routePinIcon}
+              />
+            </View>
+
+            <View style={styles.miniRouteFooter}>
+              <Text style={[styles.miniRouteDistance, { color: colors.text }]}>1.8 km</Text>
+              <Text style={[styles.miniRouteTime, { color: colors.textSecondary }]}>• 4 min</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* Right: High-Contrast Carbon Energy Tile */}
+          <View
+            style={[
+              styles.carbonEnergyCard,
+              {
+                backgroundColor: isDark ? '#151515' : '#0F172A',
+                borderColor: isDark ? '#292929' : '#1E293B',
+              },
+            ]}
+          >
+            <View style={styles.carbonTopRow}>
+              <View style={styles.energyIconBadge}>
+                <Ionicons name="flash" size={14} color="#9BEA51" />
+              </View>
+              <Text style={styles.carbonLabel}>ENERGY</Text>
+            </View>
+
+            <View style={styles.carbonMetricRow}>
+              <Text style={styles.carbonMainNum}>
                 {battery?.capacity_kwh ? battery.capacity_kwh.toFixed(1) : '3.7'}
               </Text>
-              <Text style={[styles.metricUnit, { color: colors.textSecondary }]}>kWh</Text>
+              <Text style={styles.carbonUnit}>kWh</Text>
             </View>
-            <Text style={[styles.metricSubInfo, { color: colors.textSecondary }]}>
-              {battery ? `${battery.nominal_voltage}V Nominal` : 'Rated Standard'}
+
+            <Text style={styles.carbonSubtitle}>
+              {estimatedRangeKm} km Est. Range
             </Text>
           </View>
         </View>
 
-        {/* ── 4. Action Capsules (No Duplicate Tabs) ────────────────────────── */}
-        <View style={styles.actionPillsRow}>
-          <TouchableOpacity
-            style={[styles.actionPillBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-            onPress={() => router.push('/(tabs)/stations')}
-            activeOpacity={0.75}
-          >
-            <View style={[styles.pillIconCircle, { backgroundColor: colors.primarySubtle }]}>
-              <Ionicons name="calendar-outline" size={16} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.actionPillTitle, { color: colors.text }]}>Reserve a Slot</Text>
-              <Text style={[styles.actionPillSub, { color: colors.textSecondary }]}>Hold battery on route</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.actionPillBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-            onPress={() => router.push('/(tabs)/battery')}
-            activeOpacity={0.75}
-          >
-            <View style={[styles.pillIconCircle, { backgroundColor: colors.primarySubtle }]}>
-              <Ionicons name="shield-checkmark-outline" size={16} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.actionPillTitle, { color: colors.text }]}>Battery BMS</Text>
-              <Text style={[styles.actionPillSub, { color: colors.textSecondary }]}>Live sensor stream</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-        </View>
-
-        {/* ── 5. Active Subscription Summary Card ────────────────────────────── */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>SUBSCRIPTION PLAN</Text>
-          <TouchableOpacity onPress={() => router.push('/(tabs)/account')} activeOpacity={0.7}>
-            <Text style={[styles.sectionLinkText, { color: colors.primary }]}>Manage →</Text>
-          </TouchableOpacity>
-        </View>
-
-        {subscriptionLoading && isInitialLoading ? (
-          <SkeletonLoader height={80} borderRadiusValue={borderRadius.lg} style={{ marginBottom: spacing.md }} />
-        ) : subscription ? (
-          <View style={[styles.subCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.subCardTop}>
-              <View>
-                <Text style={[styles.subPlanName, { color: colors.text }]}>{subscription.plan_name}</Text>
-                <Text style={[styles.subPlanSub, { color: colors.textSecondary }]}>
-                  {subscription.billing_cycle} Plan • ₹{subscription.price_inr.toFixed(0)}
+        {/* ── 6. Active Subscription Status Bar ────────────────────────── */}
+        <View style={styles.subBarContainer}>
+          {subscriptionLoading && isInitialLoading ? (
+            <SkeletonLoader height={68} borderRadiusValue={16} />
+          ) : subscription ? (
+            <View
+              style={[
+                styles.subBarCard,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.subBarLeft}>
+                <View style={styles.subBarTitleRow}>
+                  <Text style={[styles.subPlanTitle, { color: colors.text }]}>
+                    {subscription.plan_name}
+                  </Text>
+                  <View style={[styles.swapsPillBadge, { backgroundColor: colors.primarySubtle }]}>
+                    <Text style={[styles.swapsPillText, { color: colors.primary }]}>
+                      {subscription.remaining_swaps !== null
+                        ? `${subscription.remaining_swaps} Swaps Left`
+                        : 'Unlimited Swaps'}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={[styles.subPlanCycle, { color: colors.textSecondary }]}>
+                  {subscription.billing_cycle} Auto-Renew • ₹{subscription.price_inr.toFixed(0)}
                 </Text>
               </View>
-              <View style={[styles.swapsPillBadge, { backgroundColor: colors.primarySubtle }]}>
-                <Ionicons name="repeat" size={12} color={colors.primary} />
-                <Text style={[styles.swapsPillText, { color: colors.primary }]}>
-                  {subscription.remaining_swaps !== null
-                    ? `${subscription.remaining_swaps} Swaps Left`
-                    : 'Unlimited Swaps'}
-                </Text>
-              </View>
+
+              <TouchableOpacity
+                style={styles.subManageBtn}
+                onPress={() => router.push('/(tabs)/account')}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
             </View>
-
-            <View style={[styles.cardDividerSubtle, { backgroundColor: colors.borderSubtle }]} />
-
-            <View style={styles.subFooterRow}>
-              <Text style={[styles.subRenewsLabel, { color: colors.textMuted }]}>
-                Next Auto-Renewal: <Text style={{ color: colors.text, fontWeight: '700' }}>{formatExpires(subscription.expires_at)}</Text>
+          ) : (
+            <TouchableOpacity
+              style={[
+                styles.noSubCard,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+              onPress={() => router.push('/(tabs)/account')}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="sparkles" size={16} color={colors.primary} />
+              <Text style={[styles.noSubText, { color: colors.text }]}>
+                Choose a BaaS Unlimited Swap Plan
               </Text>
-              <StatusBadge status="ACTIVE" size="sm" />
-            </View>
-          </View>
-        ) : (
-          <View style={[styles.subCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.subCardTop}>
-              <View>
-                <Text style={[styles.subPlanName, { color: colors.text }]}>Pay-Per-Swap Active</Text>
-                <Text style={[styles.subPlanSub, { color: colors.textSecondary }]}>Standard ₹80 / swap. Zero lock-in.</Text>
-              </View>
-              <StatusBadge status="ACTIVE" label="PAY AS YOU GO" size="sm" />
-            </View>
-          </View>
-        )}
+              <Ionicons name="arrow-forward" size={16} color={colors.primary} />
+            </TouchableOpacity>
+          )}
+        </View>
 
-        {/* ── 6. Nearby Stations Preview ─────────────────────────────────────── */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>
-            NEARBY HUBS ({stations.length})
-          </Text>
+        {/* ── 7. Visually Prominent Nearby Station Section ─────────────── */}
+        <View style={styles.stationSectionHeader}>
+          <Text style={[styles.sectionHeading, { color: colors.text }]}>Nearby Station</Text>
           <TouchableOpacity onPress={() => router.push('/(tabs)/stations')} activeOpacity={0.7}>
-            <Text style={[styles.sectionLinkText, { color: colors.primary }]}>All Hubs →</Text>
+            <Text style={[styles.viewAllText, { color: colors.primary }]}>View Map →</Text>
           </TouchableOpacity>
         </View>
 
         {stationsLoading && isInitialLoading ? (
-          <View>
-            <SkeletonLoader height={80} borderRadiusValue={borderRadius.lg} style={{ marginBottom: 8 }} />
-            <SkeletonLoader height={80} borderRadiusValue={borderRadius.lg} />
-          </View>
-        ) : stations.length > 0 ? (
-          stations.slice(0, 2).map((st) => (
-            <View
-              key={st.id}
-              style={[styles.stationItemCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-            >
-              <View style={styles.stationItemTop}>
-                <View style={{ flex: 1, marginRight: spacing.sm }}>
-                  <Text style={[styles.stationItemName, { color: colors.text }]}>{st.name}</Text>
-                  <Text style={[styles.stationItemAddress, { color: colors.textSecondary }]} numberOfLines={1}>
-                    {st.address}, {st.city}
-                  </Text>
-                </View>
-
-                {/* Distance & Time Pill matching Reference */}
-                <View style={[styles.distancePill, { backgroundColor: colors.surface }]}>
-                  <Text style={[styles.distancePillText, { color: colors.textSecondary }]}>1.8 km • 4 min</Text>
-                </View>
+          <SkeletonLoader height={140} borderRadiusValue={20} style={{ marginBottom: 12 }} />
+        ) : nearestStation ? (
+          <View
+            style={[
+              styles.stationFeaturedCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.stationCardTop}>
+              <View style={styles.stationTitleBlock}>
+                <Text style={[styles.featuredStationName, { color: colors.text }]}>
+                  {nearestStation.name}
+                </Text>
+                <Text style={[styles.featuredStationAddress, { color: colors.textSecondary }]}>
+                  {nearestStation.address}, {nearestStation.city}
+                </Text>
               </View>
 
-              {/* Slot Availability & Action Row */}
-              <View style={styles.stationActionRow}>
-                <View style={[styles.batteryReadyChip, { backgroundColor: colors.primarySubtle }]}>
-                  <Ionicons name="flash" size={12} color={colors.primary} />
-                  <Text style={[styles.batteryReadyText, { color: colors.primary }]}>
-                    {st.available_batteries} Ready to Swap
-                  </Text>
-                </View>
-
-                <View style={styles.cardActionPills}>
-                  <TouchableOpacity
-                    style={[styles.actionBtnDark, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                    onPress={() => openDirections(st)}
-                    activeOpacity={0.7}
-                  >
-                    <Ionicons name="navigate-outline" size={13} color={colors.text} />
-                    <Text style={[styles.actionBtnDarkText, { color: colors.text }]}>Directions</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.actionBtnGreen, { backgroundColor: colors.primary }]}
-                    onPress={() => router.push('/(tabs)/stations')}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.actionBtnGreenText, { color: colors.primaryForeground }]}>Book</Text>
-                  </TouchableOpacity>
-                </View>
+              {/* Distance & Time Pill */}
+              <View
+                style={[
+                  styles.distancePill,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Ionicons name="location-sharp" size={12} color={colors.primary} />
+                <Text style={[styles.distancePillText, { color: colors.text }]}>
+                  1.8 km • 3 min
+                </Text>
               </View>
             </View>
-          ))
+
+            {/* Inventory Rack Chips */}
+            <View style={styles.rackChipsRow}>
+              <View style={[styles.rackChip, { backgroundColor: colors.primarySubtle }]}>
+                <Ionicons name="battery-charging" size={13} color={colors.primary} />
+                <Text style={[styles.rackChipText, { color: colors.primary }]}>
+                  {nearestStation.available_batteries} Ready to Swap
+                </Text>
+              </View>
+
+              <View style={[styles.rackChip, { backgroundColor: colors.surface }]}>
+                <Ionicons name="sync" size={13} color={colors.textSecondary} />
+                <Text style={[styles.rackChipText, { color: colors.textSecondary }]}>
+                  {nearestStation.charging_batteries} In Charging
+                </Text>
+              </View>
+            </View>
+
+            {/* Dual Action Buttons (Reference 2 style) */}
+            <View style={styles.stationActionsRow}>
+              <TouchableOpacity
+                style={[
+                  styles.getDirectionBtn,
+                  {
+                    backgroundColor: isDark ? '#1C1C1C' : '#111827',
+                    borderColor: isDark ? '#333333' : '#111827',
+                  },
+                ]}
+                onPress={() => openDirections(nearestStation)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="navigate" size={14} color="#FFFFFF" />
+                <Text style={styles.getDirectionText}>Get Direction</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.bookSlotBtn, { backgroundColor: colors.primary }]}
+                onPress={() => router.push('/(tabs)/stations')}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.bookSlotText, { color: colors.primaryForeground }]}>
+                  Reserve Slot
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         ) : (
-          <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.emptyCardText, { color: colors.textMuted }]}>No stations available nearby.</Text>
+          <View
+            style={[
+              styles.stationEmptyCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="navigate-outline" size={24} color={colors.textMuted} />
+            <Text style={[styles.stationEmptyText, { color: colors.textSecondary }]}>
+              No swap stations found in range.
+            </Text>
           </View>
         )}
 
-        {/* ── 7. Recent Activity Preview ─────────────────────────────────────── */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionHeading, { color: colors.textSecondary }]}>RECENT ACTIVITY</Text>
+        {/* ── 8. Compact Recent Activity Snippet ───────────────────────── */}
+        <View style={styles.activitySectionHeader}>
+          <Text style={[styles.sectionHeading, { color: colors.text }]}>Recent Activity</Text>
           <TouchableOpacity onPress={() => router.push('/(tabs)/activity')} activeOpacity={0.7}>
-            <Text style={[styles.sectionLinkText, { color: colors.primary }]}>View History →</Text>
+            <Text style={[styles.viewAllText, { color: colors.primary }]}>See All →</Text>
           </TouchableOpacity>
         </View>
 
-        {reservationsLoading || swapsLoading ? (
-          <SkeletonLoader height={74} borderRadiusValue={borderRadius.lg} />
-        ) : activeReservation ? (
+        {activeReservation ? (
           <TouchableOpacity
-            style={[styles.activityPreviewCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            style={[
+              styles.recentActivityCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
             onPress={() => router.push('/(tabs)/activity')}
             activeOpacity={0.8}
           >
-            <View style={styles.activityTopRow}>
-              <View style={styles.activityIconTitle}>
-                <View style={[styles.activityIconCircle, { backgroundColor: colors.primarySubtle }]}>
-                  <Ionicons name="calendar" size={16} color={colors.primary} />
-                </View>
-                <View>
-                  <Text style={[styles.activityStationTitle, { color: colors.text }]}>
-                    {activeReservation.station_name || `Station #${activeReservation.station_id}`}
-                  </Text>
-                  <Text style={[styles.activitySubDetail, { color: colors.textSecondary }]}>
-                    {activeReservation.vehicle_license_plate || 'EV Swap Slot'} • ₹{activeReservation.price_amount.toFixed(0)}
-                  </Text>
-                </View>
-              </View>
-              <StatusBadge status={activeReservation.status} size="sm" />
+            <View style={[styles.activityIconCircle, { backgroundColor: colors.primarySubtle }]}>
+              <Ionicons name="time" size={16} color={colors.primary} />
             </View>
+            <View style={styles.activityInfoCol}>
+              <Text style={[styles.activityTitle, { color: colors.text }]}>
+                Upcoming Reservation • Slot {activeReservation.station_id}
+              </Text>
+              <Text style={[styles.activitySub, { color: colors.textSecondary }]}>
+                Status: {activeReservation.status} • Scheduled for arrival
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
           </TouchableOpacity>
         ) : latestSwap ? (
           <TouchableOpacity
-            style={[styles.activityPreviewCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            style={[
+              styles.recentActivityCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
             onPress={() => router.push('/(tabs)/activity')}
             activeOpacity={0.8}
           >
-            <View style={styles.activityTopRow}>
-              <View style={styles.activityIconTitle}>
-                <View style={[styles.activityIconCircle, { backgroundColor: colors.surface }]}>
-                  <Ionicons name="repeat" size={16} color={colors.primary} />
-                </View>
-                <View>
-                  <Text style={[styles.activityStationTitle, { color: colors.text }]}>
-                    Battery Swap #{latestSwap.id}
-                  </Text>
-                  <Text style={[styles.activitySubDetail, { color: colors.textSecondary }]}>
-                    Station #{latestSwap.station_id} • {latestSwap.battery_given_soc !== null ? `${latestSwap.battery_given_soc.toFixed(0)}% SOC` : 'Completed'}
-                  </Text>
-                </View>
-              </View>
-              <StatusBadge status="COMPLETED" size="sm" />
+            <View style={[styles.activityIconCircle, { backgroundColor: colors.primarySubtle }]}>
+              <Ionicons name="repeat" size={16} color={colors.primary} />
             </View>
+            <View style={styles.activityInfoCol}>
+              <Text style={[styles.activityTitle, { color: colors.text }]}>
+                Completed Swap • {latestSwap.amount_charged ? `₹${latestSwap.amount_charged.toFixed(0)}` : 'Plan Swap'}
+              </Text>
+              <Text style={[styles.activitySub, { color: colors.textSecondary }]}>
+                SOC: {(latestSwap.battery_given_soc ?? 95).toFixed(0)}% • SOH: {(latestSwap.battery_given_soh ?? 98).toFixed(0)}%
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
           </TouchableOpacity>
         ) : (
-          <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.emptyCardText, { color: colors.textMuted }]}>No recent activity yet.</Text>
+          <View
+            style={[
+              styles.noActivityRow,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="calendar-outline" size={16} color={colors.textMuted} />
+            <Text style={[styles.noActivityText, { color: colors.textSecondary }]}>
+              No swap or reservation records yet.
+            </Text>
           </View>
         )}
       </ScrollView>
@@ -408,306 +468,422 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xxxl + 20,
+    paddingHorizontal: 16,
+    paddingBottom: 40,
+    paddingTop: 8,
   },
-
-  // 1. Top Vehicle Selector Header
   topHeaderBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.lg,
-    paddingTop: spacing.xs,
+    marginBottom: 10,
   },
-  vehicleSelector: {
-    flex: 1,
-  },
-  vehicleHeaderRow: {
+  userProfileSection: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
   },
-  vehicleModelName: {
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-  },
-  vehiclePlateSub: {
-    fontSize: 12,
-    marginTop: 2,
-    fontWeight: '500',
-  },
-  bellBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
+  avatarCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     justifyContent: 'center',
-    borderWidth: 1,
+    alignItems: 'center',
     position: 'relative',
   },
-  notificationDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    position: 'absolute',
-    top: 10,
-    right: 11,
-  },
-
-  // 2-Column Metrics Grid
-  twoColumnGrid: {
-    flexDirection: 'row',
-    gap: spacing.sm + 2,
-    marginBottom: spacing.md,
-  },
-  metricTile: {
-    flex: 1,
-    borderRadius: borderRadius.lg,
-    padding: spacing.md + 2,
-    borderWidth: 1,
-  },
-  metricTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  metricLabel: {
-    fontSize: 10,
+  avatarInitial: {
+    fontSize: 18,
     fontWeight: '800',
-    letterSpacing: 0.8,
   },
-  metricValRow: {
+  avatarOnlineDot: {
+    position: 'absolute',
+    bottom: 1,
+    right: 1,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  userTextCol: {
+    justifyContent: 'center',
+  },
+  greetingText: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  customerName: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  headerRightActions: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    marginTop: 6,
+    alignItems: 'center',
+    gap: 8,
+  },
+  vehiclePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 9999,
+    borderWidth: 1,
     gap: 4,
   },
-  metricMainNum: {
-    fontSize: 24,
-    fontWeight: '900',
-    letterSpacing: -0.5,
-  },
-  metricUnit: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  metricSubInfo: {
-    fontSize: 11,
-    marginTop: 2,
-  },
-
-  // Action Pills Row
-  actionPillsRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  actionPillBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: borderRadius.lg,
-    padding: spacing.sm + 2,
-    borderWidth: 1,
-  },
-  pillIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: spacing.sm,
-  },
-  actionPillTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  actionPillSub: {
-    fontSize: 10,
-    marginTop: 1,
-  },
-
-  // Section Headers
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: spacing.md,
-    marginBottom: spacing.sm,
-  },
-  sectionHeading: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.9,
-  },
-  sectionLinkText: {
+  vehiclePillText: {
     fontSize: 12,
     fontWeight: '700',
   },
-
-  // Subscription Card
-  subCard: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.md + 2,
+  bellBadgeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     borderWidth: 1,
-    marginBottom: spacing.md,
-  },
-  subCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  subPlanName: {
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  subPlanSub: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  swapsPillBadge: {
-    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: borderRadius.round,
+    position: 'relative',
   },
-  swapsPillText: {
-    fontSize: 11,
-    fontWeight: '800',
+  bellNotificationDot: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  cardDividerSubtle: {
-    height: 1,
-    marginVertical: spacing.sm + 2,
-  },
-  subFooterRow: {
+  asymmetricRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    width: '100%',
+    gap: 12,
+    marginVertical: 4,
   },
-  subRenewsLabel: {
-    fontSize: 11,
-  },
-
-  // Station Item Card (Reference Inspired)
-  stationItemCard: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.md + 2,
+  miniRouteCard: {
+    flex: 1,
+    padding: 14,
+    borderRadius: 20,
     borderWidth: 1,
-    marginBottom: spacing.sm + 2,
-  },
-  stationItemTop: {
-    flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: spacing.sm,
   },
-  stationItemName: {
-    fontSize: 15,
+  miniRouteHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  miniRouteTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  routeTraceContainer: {
+    height: 48,
+    borderRadius: 12,
+    marginVertical: 4,
+    position: 'relative',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  routeDotStart: {
+    position: 'absolute',
+    left: 14,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  routePathLine: {
+    position: 'absolute',
+    left: 20,
+    width: 70,
+    height: 2,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+  },
+  routeDotEnd: {
+    position: 'absolute',
+    right: 28,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  routePinIcon: {
+    position: 'absolute',
+    right: 12,
+  },
+  miniRouteFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  miniRouteDistance: {
+    fontSize: 14,
     fontWeight: '800',
   },
-  stationItemAddress: {
+  miniRouteTime: {
     fontSize: 12,
-    marginTop: 2,
+    marginLeft: 4,
   },
-  distancePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: borderRadius.round,
-  },
-  distancePillText: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  stationActionRow: {
-    flexDirection: 'row',
+  carbonEnergyCard: {
+    flex: 1,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
     justifyContent: 'space-between',
-    alignItems: 'center',
   },
-  batteryReadyChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: borderRadius.round,
-  },
-  batteryReadyText: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  cardActionPills: {
+  carbonTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  actionBtnDark: {
+  energyIconBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(155, 234, 81, 0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  carbonLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#9CA3AF',
+    letterSpacing: 0.5,
+  },
+  carbonMetricRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+    marginVertical: 4,
+  },
+  carbonMainNum: {
+    fontSize: 26,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    letterSpacing: -0.5,
+  },
+  carbonUnit: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#9BEA51',
+  },
+  carbonSubtitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#D1D5DB',
+  },
+  subBarContainer: {
+    marginVertical: 8,
+  },
+  subBarCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: borderRadius.round,
+    justifyContent: 'space-between',
+    padding: 14,
+    borderRadius: 18,
     borderWidth: 1,
   },
-  actionBtnDarkText: {
+  subBarLeft: {
+    flex: 1,
+  },
+  subBarTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 3,
+  },
+  subPlanTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  swapsPillBadge: {
+    paddingVertical: 2,
+    paddingHorizontal: 8,
+    borderRadius: 9999,
+  },
+  swapsPillText: {
     fontSize: 11,
     fontWeight: '700',
   },
-  actionBtnGreen: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: borderRadius.round,
+  subPlanCycle: {
+    fontSize: 12,
   },
-  actionBtnGreenText: {
-    fontSize: 11,
-    fontWeight: '800',
+  subManageBtn: {
+    padding: 4,
   },
-
-  // Activity Preview Card
-  activityPreviewCard: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.md,
+  noSubCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 14,
+    borderRadius: 18,
     borderWidth: 1,
-    marginBottom: spacing.sm,
   },
-  activityTopRow: {
+  noSubText: {
+    fontSize: 13,
+    fontWeight: '700',
+    flex: 1,
+    marginLeft: 8,
+  },
+  stationSectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginTop: 14,
+    marginBottom: 8,
   },
-  activityIconTitle: {
+  sectionHeading: {
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  viewAllText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  stationFeaturedCard: {
+    padding: 16,
+    borderRadius: 22,
+    borderWidth: 1,
+    marginBottom: 10,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  stationCardTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 10,
+  },
+  stationTitleBlock: {
+    flex: 1,
+    marginRight: 8,
+  },
+  featuredStationName: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    marginBottom: 2,
+  },
+  featuredStationAddress: {
+    fontSize: 12,
+  },
+  distancePill: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 9999,
+    borderWidth: 1,
+  },
+  distancePillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  rackChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  rackChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 9999,
+  },
+  rackChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  stationActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  getDirectionBtn: {
     flex: 1,
-    marginRight: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 9999,
+    borderWidth: 1,
+  },
+  getDirectionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  bookSlotBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: 9999,
+  },
+  bookSlotText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  stationEmptyCard: {
+    padding: 20,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginBottom: 12,
+  },
+  stationEmptyText: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  activitySectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 10,
+    marginBottom: 8,
+  },
+  recentActivityCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 12,
   },
   activityIconCircle: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.sm,
+    alignItems: 'center',
   },
-  activityStationTitle: {
-    fontSize: 14,
-    fontWeight: '800',
+  activityInfoCol: {
+    flex: 1,
   },
-  activitySubDetail: {
+  activityTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  activitySub: {
     fontSize: 11,
-    marginTop: 2,
   },
-  emptyCard: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    borderWidth: 1,
+  noActivityRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
   },
-  emptyCardText: {
+  noActivityText: {
     fontSize: 12,
   },
 });

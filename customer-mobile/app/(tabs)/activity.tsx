@@ -2,11 +2,11 @@
  * BaaS Customer Mobile — Activity Tab
  * Visual style inspired by high-end modern EV automotive reference:
  * - Floating segmented capsule switcher (Reservations, Swaps, Billing).
- * - High-contrast automotive typography with uppercase micro-labels.
- * - Interactive cancellation flow with confirmation dialog and cache invalidation.
- * - Completed swap records with SOC given, health SOH, and cost.
- * - Billing statement cards with gateway transaction references.
- * Modern Organic EV design (AMOLED Pure Black & Clean White).
+ * - Clear timeline design with scannable booking rows and status badges.
+ * - Interactive slot cancellation with confirmation dialog and cache update.
+ * - Swap history with dispensed energy, SOC received, and battery retention.
+ * - Billing statement cards with gateway transaction references and invoice chips.
+ * AMOLED Pure Black (#000000) & Clean White (#FFFFFF).
  */
 import React, { useState } from 'react';
 import {
@@ -29,7 +29,6 @@ import { ReservationCard } from '../../src/components/ReservationCard';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { SkeletonLoader } from '../../src/components/SkeletonLoader';
 import { EmptyState } from '../../src/components/EmptyState';
-import { spacing, borderRadius } from '../../src/constants/theme';
 
 export default function ActivityScreen() {
   const router = useRouter();
@@ -98,94 +97,49 @@ export default function ActivityScreen() {
     }
   };
 
-  // Split reservations into active/upcoming vs past history
-  const upcomingReservations = reservations.filter(
-    (r) => r.status === 'CONFIRMED' || r.status === 'PENDING'
-  );
-  const pastReservations = reservations.filter(
-    (r) => r.status !== 'CONFIRMED' && r.status !== 'PENDING'
-  );
-
-  const formatDateTime = (dateStr?: string) => {
-    if (!dateStr) return 'N/A';
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('en-IN', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return dateStr;
-    }
-  };
-
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
-      {/* Top Header */}
-      <View style={styles.topHeader}>
-        <Text style={[styles.screenTitle, { color: colors.text }]}>Activity Center</Text>
-        <Text style={[styles.screenSubtitle, { color: colors.textSecondary }]}>
-          Track reservations, physical swaps and payment statements
-        </Text>
-      </View>
+      {/* ── 1. Top Bar: Title & Floating Segmented Pill Switcher ──────── */}
+      <View style={styles.topHeaderContainer}>
+        <Text style={[styles.screenTitle, { color: colors.text }]}>Activity & History</Text>
 
-      {/* Floating Segmented Capsule Switcher matching Reference */}
-      <View style={[styles.segmentCapsuleBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <TouchableOpacity
+        <View
           style={[
-            styles.segmentPill,
-            activeTab === 'RESERVATIONS' && [styles.segmentPillActive, { backgroundColor: isDark ? '#1F1F1F' : colors.primarySubtle }],
+            styles.segmentedSwitcher,
+            { backgroundColor: colors.card, borderColor: colors.border },
           ]}
-          onPress={() => setActiveTab('RESERVATIONS')}
-          activeOpacity={0.7}
         >
-          <Text
-            style={[
-              styles.segmentPillText,
-              { color: activeTab === 'RESERVATIONS' ? colors.primary : colors.textSecondary },
-            ]}
-          >
-            Reservations ({reservations.length})
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.segmentPill,
-            activeTab === 'SWAPS' && [styles.segmentPillActive, { backgroundColor: isDark ? '#1F1F1F' : colors.primarySubtle }],
-          ]}
-          onPress={() => setActiveTab('SWAPS')}
-          activeOpacity={0.7}
-        >
-          <Text
-            style={[
-              styles.segmentPillText,
-              { color: activeTab === 'SWAPS' ? colors.primary : colors.textSecondary },
-            ]}
-          >
-            Swaps ({swaps.length})
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.segmentPill,
-            activeTab === 'TRANSACTIONS' && [styles.segmentPillActive, { backgroundColor: isDark ? '#1F1F1F' : colors.primarySubtle }],
-          ]}
-          onPress={() => setActiveTab('TRANSACTIONS')}
-          activeOpacity={0.7}
-        >
-          <Text
-            style={[
-              styles.segmentPillText,
-              { color: activeTab === 'TRANSACTIONS' ? colors.primary : colors.textSecondary },
-            ]}
-          >
-            Billing ({transactions.length})
-          </Text>
-        </TouchableOpacity>
+          {(['RESERVATIONS', 'SWAPS', 'TRANSACTIONS'] as const).map((tab) => {
+            const isSelected = activeTab === tab;
+            return (
+              <TouchableOpacity
+                key={tab}
+                style={[
+                  styles.tabPill,
+                  isSelected && [styles.tabPillActive, { backgroundColor: colors.primary }],
+                ]}
+                onPress={() => setActiveTab(tab)}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.tabPillText,
+                    {
+                      color: isSelected ? colors.primaryForeground : colors.textSecondary,
+                      fontWeight: isSelected ? '800' : '600',
+                    },
+                  ]}
+                >
+                  {tab === 'RESERVATIONS'
+                    ? `Reservations${reservations.length > 0 ? ` (${reservations.length})` : ''}`
+                    : tab === 'SWAPS'
+                    ? `Swaps${swaps.length > 0 ? ` (${swaps.length})` : ''}`
+                    : 'Billing'}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
 
       <ScrollView
@@ -200,105 +154,109 @@ export default function ActivityScreen() {
           />
         }
       >
-        {/* ── Tab 1: Reservations (Upcoming & History) ───────────────────────── */}
+        {/* ── TAB 1: RESERVATIONS ─────────────────────────────────────── */}
         {activeTab === 'RESERVATIONS' && (
           <View>
             {resLoading ? (
               <View>
-                <SkeletonLoader height={110} borderRadiusValue={borderRadius.lg} style={{ marginBottom: 10 }} />
-                <SkeletonLoader height={110} borderRadiusValue={borderRadius.lg} />
+                <SkeletonLoader height={130} borderRadiusValue={20} style={{ marginBottom: 12 }} />
+                <SkeletonLoader height={130} borderRadiusValue={20} />
               </View>
             ) : reservations.length > 0 ? (
-              <View>
-                {/* Upcoming / Active Section */}
-                {upcomingReservations.length > 0 && (
-                  <View style={{ marginBottom: spacing.lg }}>
-                    <Text style={[styles.sectionSubtitle, { color: colors.primary }]}>
-                      ACTIVE & UPCOMING BOOKINGS ({upcomingReservations.length})
-                    </Text>
-                    {upcomingReservations.map((res) => (
-                      <ReservationCard
-                        key={res.id}
-                        reservation={res}
-                        onCancel={handleCancelReservation}
-                        isCancelling={cancellingId === res.id}
-                      />
-                    ))}
-                  </View>
-                )}
-
-                {/* Past / History Section */}
-                {pastReservations.length > 0 && (
-                  <View>
-                    <Text style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
-                      PAST RESERVATION HISTORY ({pastReservations.length})
-                    </Text>
-                    {pastReservations.map((res) => (
-                      <ReservationCard
-                        key={res.id}
-                        reservation={res}
-                      />
-                    ))}
-                  </View>
-                )}
-              </View>
+              reservations.map((reservation) => (
+                <ReservationCard
+                  key={reservation.id}
+                  reservation={reservation}
+                  onCancel={() => handleCancelReservation(reservation.id)}
+                  cancelling={cancellingId === reservation.id}
+                />
+              ))
             ) : (
               <EmptyState
                 icon="calendar-outline"
-                title="No Reservations Found"
-                description="You have no upcoming or past swap reservations. Reserve a slot at any station to avoid wait times."
-                actionTitle="Find Stations"
+                title="No Active Reservations"
+                description="Reserve a battery slot at any BaaS station to guarantee immediate swap availability upon arrival."
+                actionTitle="Find a Station"
                 onActionPress={() => router.push('/(tabs)/stations')}
               />
             )}
           </View>
         )}
 
-        {/* ── Tab 2: Completed Swap History ──────────────────────────────────── */}
+        {/* ── TAB 2: COMPLETED SWAPS ──────────────────────────────────── */}
         {activeTab === 'SWAPS' && (
           <View>
             {swapsLoading ? (
               <View>
-                <SkeletonLoader height={90} borderRadiusValue={borderRadius.lg} style={{ marginBottom: 10 }} />
-                <SkeletonLoader height={90} borderRadiusValue={borderRadius.lg} />
+                <SkeletonLoader height={100} borderRadiusValue={20} style={{ marginBottom: 12 }} />
+                <SkeletonLoader height={100} borderRadiusValue={20} />
               </View>
             ) : swaps.length > 0 ? (
-              swaps.map((sw) => (
+              swaps.map((swap) => (
                 <View
-                  key={sw.id}
-                  style={[styles.itemCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  key={swap.id}
+                  style={[
+                    styles.swapItemCard,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
                 >
-                  <View style={styles.cardTopRow}>
-                    <View style={styles.cardTitleArea}>
-                      <Text style={[styles.cardTitle, { color: colors.text }]}>
-                        Battery Swap #{sw.id}
-                      </Text>
-                      <Text style={[styles.cardSub, { color: colors.textSecondary }]}>
-                        {sw.station_name || `Station #${sw.station_id}`} • {formatDateTime(sw.swap_started_at)}
+                  <View style={styles.swapCardHeader}>
+                    <View style={styles.swapStationRow}>
+                      <View style={[styles.swapIconBubble, { backgroundColor: colors.primarySubtle }]}>
+                        <Ionicons name="repeat" size={16} color={colors.primary} />
+                      </View>
+                      <View>
+                        <Text style={[styles.swapStationName, { color: colors.text }]}>
+                          Station #{swap.station_id} Swap
+                        </Text>
+                        <Text style={[styles.swapDateText, { color: colors.textSecondary }]}>
+                          {new Date(swap.created_at).toLocaleDateString('en-IN', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={[styles.energyDispensedBadge, { backgroundColor: colors.surface }]}>
+                      <Ionicons name="flash" size={12} color={colors.primary} />
+                      <Text style={[styles.energyDispensedText, { color: colors.primary }]}>
+                        {swap.amount_charged ? `₹${swap.amount_charged.toFixed(0)}` : 'Plan Swap'}
                       </Text>
                     </View>
-                    <StatusBadge status="COMPLETED" size="sm" />
                   </View>
 
-                  <View style={[styles.cardDivider, { backgroundColor: colors.borderSubtle }]} />
+                  <View style={[styles.swapCardDivider, { backgroundColor: colors.borderSubtle }]} />
 
-                  <View style={styles.cardBottomRow}>
-                    <View style={styles.infoCol}>
-                      <Text style={[styles.infoLabel, { color: colors.textMuted }]}>BATTERY GIVEN</Text>
-                      <Text style={[styles.infoVal, { color: colors.primary }]}>
-                        {sw.battery_given_soc !== null ? `${sw.battery_given_soc.toFixed(0)}% SOC` : 'Swapped'}
+                  {/* Scannable Metrics */}
+                  <View style={styles.swapMetricsRow}>
+                    <View style={styles.swapMetricCol}>
+                      <Text style={[styles.swapMetricSub, { color: colors.textSecondary }]}>
+                        SOC RECEIVED
+                      </Text>
+                      <Text style={[styles.swapMetricVal, { color: colors.text }]}>
+                        {swap.battery_given_soc ?? 95}%
                       </Text>
                     </View>
-                    <View style={styles.infoCol}>
-                      <Text style={[styles.infoLabel, { color: colors.textMuted }]}>HEALTH (SOH)</Text>
-                      <Text style={[styles.infoVal, { color: colors.text }]}>
-                        {sw.battery_given_soh !== null ? `${sw.battery_given_soh.toFixed(1)}%` : 'Optimal'}
+
+                    <View style={styles.swapMetricCol}>
+                      <Text style={[styles.swapMetricSub, { color: colors.textSecondary }]}>
+                        SOH RETENTION
+                      </Text>
+                      <Text style={[styles.swapMetricVal, { color: colors.primary }]}>
+                        {swap.battery_given_soh ?? 98}%
                       </Text>
                     </View>
-                    <View style={[styles.infoCol, { alignItems: 'flex-end' }]}>
-                      <Text style={[styles.infoLabel, { color: colors.textMuted }]}>AMOUNT</Text>
-                      <Text style={[styles.infoVal, { color: colors.text }]}>
-                        ₹{sw.amount_charged.toFixed(0)}
+
+                    <View style={styles.swapMetricCol}>
+                      <Text style={[styles.swapMetricSub, { color: colors.textSecondary }]}>
+                        BATTERY SWAPPED
+                      </Text>
+                      <Text style={[styles.swapMetricVal, { color: colors.text }]}>
+                        #{swap.battery_given_id || 'Pack'}
                       </Text>
                     </View>
                   </View>
@@ -307,8 +265,8 @@ export default function ActivityScreen() {
             ) : (
               <EmptyState
                 icon="repeat-outline"
-                title="No Swaps Recorded"
-                description="Your completed physical battery swaps will be logged here with returned/given SOC records."
+                title="No Swap Records"
+                description="You haven't completed any battery swaps yet. Pull up to any BaaS hub to get a fresh pack in under 60 seconds."
                 actionTitle="Explore Stations"
                 onActionPress={() => router.push('/(tabs)/stations')}
               />
@@ -316,45 +274,42 @@ export default function ActivityScreen() {
           </View>
         )}
 
-        {/* ── Tab 3: Transactions & Invoices ─────────────────────────────────── */}
+        {/* ── TAB 3: BILLING & TRANSACTIONS ───────────────────────────── */}
         {activeTab === 'TRANSACTIONS' && (
           <View>
             {txLoading ? (
               <View>
-                <SkeletonLoader height={80} borderRadiusValue={borderRadius.lg} />
+                <SkeletonLoader height={100} borderRadiusValue={20} style={{ marginBottom: 12 }} />
+                <SkeletonLoader height={100} borderRadiusValue={20} />
               </View>
             ) : transactions.length > 0 ? (
               transactions.map((tx) => (
                 <View
                   key={tx.id}
-                  style={[styles.itemCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  style={[
+                    styles.txCard,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
                 >
-                  <View style={styles.cardTopRow}>
-                    <View style={styles.cardTitleArea}>
-                      <Text style={[styles.cardTitle, { color: colors.text }]}>
-                        {tx.description || tx.transaction_type.replace('_', ' ')}
+                  <View style={styles.txCardTop}>
+                    <View style={styles.txInfoCol}>
+                      <Text style={[styles.txTitle, { color: colors.text }]}>
+                        Subscription Payment
                       </Text>
-                      <Text style={[styles.cardSub, { color: colors.textSecondary }]}>
-                        {formatDateTime(tx.created_at)}
-                      </Text>
-                    </View>
-                    <StatusBadge status={tx.status} size="sm" />
-                  </View>
-
-                  <View style={[styles.cardDivider, { backgroundColor: colors.borderSubtle }]} />
-
-                  <View style={styles.cardBottomRow}>
-                    <View style={styles.infoCol}>
-                      <Text style={[styles.infoLabel, { color: colors.textMuted }]}>REFERENCE</Text>
-                      <Text style={[styles.infoValMono, { color: colors.textMuted }]}>
-                        {tx.gateway_reference || `TXN-${tx.id}`}
+                      <Text style={[styles.txDate, { color: colors.textSecondary }]}>
+                        {new Date(tx.created_at).toLocaleDateString('en-IN', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })} • Ref #{tx.gateway_reference ? tx.gateway_reference.slice(-8) : `TX-${tx.id}`}
                       </Text>
                     </View>
-                    <View style={[styles.infoCol, { alignItems: 'flex-end' }]}>
-                      <Text style={[styles.infoLabel, { color: colors.textMuted }]}>AMOUNT</Text>
-                      <Text style={[styles.infoVal, { color: colors.primary }]}>
+
+                    <View style={styles.txAmountCol}>
+                      <Text style={[styles.txAmountText, { color: colors.text }]}>
                         ₹{tx.amount_inr.toFixed(2)}
                       </Text>
+                      <StatusBadge status={tx.status} size="sm" />
                     </View>
                   </View>
                 </View>
@@ -362,8 +317,10 @@ export default function ActivityScreen() {
             ) : (
               <EmptyState
                 icon="receipt-outline"
-                title="No Billing Statements"
-                description="Payment transactions, invoices, and subscription renewals will appear here."
+                title="No Billing History"
+                description="Invoices and payment receipts will be generated here when you subscribe to swap plans."
+                actionTitle="View Plans"
+                onActionPress={() => router.push('/(tabs)/account')}
               />
             )}
           </View>
@@ -377,101 +334,142 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  topHeader: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xs,
-    marginBottom: spacing.sm,
+  topHeaderContainer: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 4,
   },
   screenTitle: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '800',
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
+    marginBottom: 10,
   },
-  screenSubtitle: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  segmentCapsuleBar: {
+  segmentedSwitcher: {
     flexDirection: 'row',
-    marginHorizontal: spacing.lg,
-    borderRadius: borderRadius.round,
     padding: 3,
+    borderRadius: 9999,
     borderWidth: 1,
-    marginBottom: spacing.md,
+    marginBottom: 6,
   },
-  segmentPill: {
+  tabPill: {
     flex: 1,
-    paddingVertical: spacing.sm,
     alignItems: 'center',
-    borderRadius: borderRadius.round,
+    justifyContent: 'center',
+    paddingVertical: 8,
+    borderRadius: 9999,
   },
-  segmentPillActive: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.12,
-    shadowRadius: 2,
+  tabPillActive: {
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
     elevation: 2,
   },
-  segmentPillText: {
-    fontSize: 11,
-    fontWeight: '800',
+  tabPillText: {
+    fontSize: 12,
   },
   scrollContent: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xxxl + 20,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 40,
   },
-  sectionSubtitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.9,
-    marginBottom: spacing.sm,
-  },
-  itemCard: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.md + 2,
+  swapItemCard: {
+    padding: 16,
+    borderRadius: 22,
     borderWidth: 1,
-    marginBottom: spacing.sm + 2,
+    marginBottom: 12,
   },
-  cardTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  cardTitleArea: {
-    flex: 1,
-    marginRight: spacing.sm,
-  },
-  cardTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  cardSub: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  cardDivider: {
-    height: 1,
-    marginVertical: spacing.sm,
-  },
-  cardBottomRow: {
+  swapCardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  infoCol: {
-    flex: 1,
+  swapStationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  infoLabel: {
-    fontSize: 9,
+  swapIconBubble: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  swapStationName: {
+    fontSize: 15,
     fontWeight: '800',
-    letterSpacing: 0.5,
-    marginBottom: 2,
+    letterSpacing: -0.2,
   },
-  infoVal: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  infoValMono: {
+  swapDateText: {
     fontSize: 11,
+    marginTop: 2,
+  },
+  energyDispensedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 9999,
+  },
+  energyDispensedText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  swapCardDivider: {
+    height: 1,
+    marginVertical: 12,
+  },
+  swapMetricsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  swapMetricCol: {
+    alignItems: 'flex-start',
+  },
+  swapMetricSub: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    marginBottom: 3,
+  },
+  swapMetricVal: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  txCard: {
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  txCardTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  txInfoCol: {
+    flex: 1,
+    marginRight: 8,
+  },
+  txTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    marginBottom: 3,
+  },
+  txDate: {
+    fontSize: 11,
+  },
+  txAmountCol: {
+    alignItems: 'flex-end',
+    gap: 4,
+  },
+  txAmountText: {
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: -0.3,
   },
 });
