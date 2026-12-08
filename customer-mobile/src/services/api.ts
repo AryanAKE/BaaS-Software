@@ -27,6 +27,8 @@ import {
   Plan,
   SubscribePayload,
   Transaction,
+  ServiceRequest,
+  CreateServiceRequestPayload,
   Station,
   StationAvailability,
   Reservation,
@@ -256,6 +258,30 @@ export const subscriptionApi = {
 
   listTransactions: async (): Promise<Transaction[]> => {
     const res = await apiClient.get<Transaction[]>('/api/v1/subscriptions/transactions');
+    return res.data;
+  },
+
+  payPerSwap: async (reservationId: number): Promise<Transaction> => {
+    const res = await apiClient.post<Transaction>('/api/v1/subscriptions/pay-per-swap', {
+      reservation_id: reservationId,
+    });
+    return res.data;
+  },
+};
+
+export const serviceRequestApi = {
+  create: async (payload: CreateServiceRequestPayload): Promise<ServiceRequest> => {
+    const res = await apiClient.post<ServiceRequest>('/api/v1/service-requests', payload);
+    return res.data;
+  },
+
+  listMy: async (): Promise<ServiceRequest[]> => {
+    const res = await apiClient.get<ServiceRequest[]>('/api/v1/service-requests/my');
+    return res.data;
+  },
+
+  cancel: async (requestId: number): Promise<ServiceRequest> => {
+    const res = await apiClient.post<ServiceRequest>(`/api/v1/service-requests/${requestId}/cancel`);
     return res.data;
   },
 };

@@ -31,7 +31,8 @@ export function useStations() {
   return useQuery({
     queryKey: ['stations'],
     queryFn: () => stationApi.listStations(),
-    staleTime: 30000,
+    staleTime: 20000,
+    refetchInterval: 15000,
   });
 }
 
@@ -39,7 +40,8 @@ export function useRecentReservations() {
   return useQuery({
     queryKey: ['myReservations'],
     queryFn: () => reservationApi.listMyReservations(),
-    staleTime: 20000,
+    staleTime: 10000,
+    refetchInterval: 8000, // Auto-sync bookings created by operator or user
   });
 }
 
@@ -47,7 +49,8 @@ export function useSwapHistory() {
   return useQuery({
     queryKey: ['mySwapHistory'],
     queryFn: () => reservationApi.listMySwapHistory(),
-    staleTime: 30000,
+    staleTime: 15000,
+    refetchInterval: 12000,
   });
 }
 

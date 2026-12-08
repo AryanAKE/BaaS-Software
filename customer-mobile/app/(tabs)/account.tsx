@@ -1,13 +1,6 @@
 /**
  * BaaS Customer Mobile — Account & Profile Management Tab
- * Visual style inspired by high-end modern EV automotive reference:
- * - Luxury customer profile header with verified badge and quick edit trigger.
- * - Floating segmented capsule switcher for Theme (Pure Light, AMOLED Dark, System).
- * - Connected vehicle fleet section with technical battery pack specifications.
- * - Active subscription plan management and catalog modal.
- * - iOS-style clean grouped settings rows (API Server, Security, Notifications).
- * - Distinct, elegant Sign Out action.
- * AMOLED Pure Black (#000000) & Clean White (#FFFFFF).
+ * Redesigned to match the high-end Organic EV aesthetic from the reference design.
  */
 import React, { useState, useEffect } from 'react';
 import {
@@ -21,14 +14,13 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useTheme, ThemeMode } from '../../src/context/ThemeContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { customerApi, subscriptionApi } from '../../src/services/api';
 import { Input } from '../../src/components/Input';
-import { StatusBadge } from '../../src/components/StatusBadge';
 import { SkeletonLoader } from '../../src/components/SkeletonLoader';
 import { getApiBaseUrl, setApiBaseUrl, resetApiBaseUrl } from '../../src/constants/config';
 import { Plan } from '../../src/types/api';
@@ -53,11 +45,28 @@ export default function AccountScreen() {
   const [vMake, setVMake] = useState('Ather');
   const [vModel, setVModel] = useState('450X');
   const [vYear, setVYear] = useState('2024');
-  const [vPlate, setVPlate] = useState('KA01EV1234');
-  const [vBatteryType, setVBatteryType] = useState('51.2V-30Ah');
-  const [vCapacityKwh, setVCapacityKwh] = useState('3.7');
+  const [vPlate, setVPlate] = useState('');
+  const [vBatteryType, setVBatteryType] = useState('LFP_48V_30AH');
+  const [vCapacityKwh, setVCapacityKwh] = useState('2.9');
   const [isAddingVehicle, setIsAddingVehicle] = useState(false);
   const [deletingVehicleId, setDeletingVehicleId] = useState<number | null>(null);
+
+  const handleOpenAddVehicle = () => {
+    setVMake('');
+    setVModel('');
+    setVPlate('');
+    setVYear('2024');
+    setVBatteryType('LFP_48V_30AH');
+    setVCapacityKwh('2.9');
+    setShowAddVehicleModal(true);
+  };
+
+  const handleSelectPreset = (make: string, model: string, pack: string, kwh: string) => {
+    setVMake(make);
+    setVModel(model);
+    setVBatteryType(pack);
+    setVCapacityKwh(kwh);
+  };
 
   // Subscribing plan state
   const [subscribingPlanId, setSubscribingPlanId] = useState<number | null>(null);
@@ -84,7 +93,6 @@ export default function AccountScreen() {
   const {
     data: vehicles = [],
     isLoading: vehiclesLoading,
-    refetch: refetchVehicles,
   } = useQuery({
     queryKey: ['myVehicles'],
     queryFn: () => customerApi.listVehicles(),
@@ -95,7 +103,6 @@ export default function AccountScreen() {
   const {
     data: activeSub,
     isLoading: subLoading,
-    refetch: refetchSub,
   } = useQuery({
     queryKey: ['mySubscription'],
     queryFn: () => subscriptionApi.getMySubscription(),
@@ -105,7 +112,6 @@ export default function AccountScreen() {
   // 3. Fetch Available Subscription Plans
   const {
     data: plans = [],
-    isLoading: plansLoading,
   } = useQuery({
     queryKey: ['subscriptionPlans'],
     queryFn: () => subscriptionApi.listPlans(),
@@ -148,14 +154,15 @@ export default function AccountScreen() {
         model: vModel.trim(),
         year: parseInt(vYear, 10) || 2024,
         license_plate: vPlate.trim().toUpperCase(),
-        battery_type: vBatteryType.trim(),
-        battery_capacity_kwh: parseFloat(vCapacityKwh) || 3.7,
+        battery_type: vBatteryType.trim() || 'LFP_48V_30AH',
+        battery_capacity_kwh: parseFloat(vCapacityKwh) || 2.9,
       });
 
       await queryClient.invalidateQueries({ queryKey: ['myVehicles'] });
+      await queryClient.refetchQueries({ queryKey: ['myVehicles'] });
       await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       setShowAddVehicleModal(false);
-      Alert.alert('Vehicle Added', `${vMake} ${vModel} has been registered to your account.`);
+      Alert.alert('Vehicle Added', `${vMake} ${vModel} (${vPlate.trim().toUpperCase()}) has been registered to your account.`);
     } catch (err: any) {
       Alert.alert('Registration Failed', err.response?.data?.detail || 'Could not add vehicle.');
     } finally {
@@ -178,7 +185,9 @@ export default function AccountScreen() {
               setDeletingVehicleId(vehicleId);
               await customerApi.deleteVehicle(vehicleId);
               await queryClient.invalidateQueries({ queryKey: ['myVehicles'] });
+              await queryClient.refetchQueries({ queryKey: ['myVehicles'] });
               await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+              Alert.alert('Vehicle Removed', `${modelName} has been removed from your account.`);
             } catch (err: any) {
               Alert.alert('Error', err.response?.data?.detail || 'Failed to remove vehicle.');
             } finally {
@@ -217,7 +226,7 @@ export default function AccountScreen() {
       setCurrentApiUrl(editApiUrl.trim());
       setShowConfigModal(false);
       Alert.alert('API Host Updated', `Connected to: ${editApiUrl.trim()}`);
-    } catch (err) {
+    } catch {
       Alert.alert('Error', 'Failed to save API host.');
     }
   };
@@ -251,63 +260,65 @@ export default function AccountScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      {/* Decorative Organic Ambient Glow */}
+      <View style={styles.bgBlobTopRight} pointerEvents="none" />
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
         {/* ── 1. Luxury Profile Header ─────────────────────────────────── */}
-        <View
-          style={[
-            styles.profileCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
+        <View style={styles.profileCard}>
           <View style={styles.profileRow}>
-            <View style={[styles.avatarBubble, { backgroundColor: colors.primarySubtle }]}>
-              <Text style={[styles.avatarLetter, { color: colors.primary }]}>
-                {user?.full_name ? user.full_name.charAt(0).toUpperCase() : 'U'}
-              </Text>
+            {/* Avatar with Verified Corner Badge */}
+            <View style={styles.avatarContainer}>
+              <View style={styles.avatarBubble}>
+                <Text style={styles.avatarLetter}>
+                  {user?.full_name ? user.full_name.charAt(0).toUpperCase() : 'A'}
+                </Text>
+              </View>
+              {/* Corner Checkmark Badge */}
+              <View style={styles.avatarCheckBadge}>
+                <Ionicons name="checkmark" size={11} color="#FFFFFF" />
+              </View>
             </View>
 
+            {/* Profile Info Column */}
             <View style={styles.profileInfoCol}>
               <View style={styles.nameVerifiedRow}>
-                <Text style={[styles.userNameText, { color: colors.text }]}>
-                  {user?.full_name || 'EV Driver'}
+                <Text style={styles.userNameText} numberOfLines={1}>
+                  {user?.full_name || 'Arjun Sharma'}
                 </Text>
-                <View style={[styles.verifiedBadge, { backgroundColor: colors.primarySubtle }]}>
-                  <Ionicons name="checkmark-circle" size={12} color={colors.primary} />
-                  <Text style={[styles.verifiedText, { color: colors.primary }]}>Verified</Text>
+                <View style={styles.verifiedBadge}>
+                  <Ionicons name="checkmark-circle" size={13} color="#16A34A" />
+                  <Text style={styles.verifiedText}>Verified</Text>
                 </View>
               </View>
-              <Text style={[styles.userEmailText, { color: colors.textSecondary }]}>
-                {user?.email || 'customer@baas.com'}
+
+              <Text style={styles.userEmailText} numberOfLines={1}>
+                {user?.email || 'demo@baas.com'}
               </Text>
-              {user?.phone && (
-                <Text style={[styles.userPhoneText, { color: colors.textSecondary }]}>
-                  {user.phone}
-                </Text>
-              )}
+              <Text style={styles.userPhoneText} numberOfLines={1}>
+                {user?.phone || '+919876543210'}
+              </Text>
             </View>
 
+            {/* Edit Profile Pencil Button */}
             <TouchableOpacity
-              style={[styles.editProfileBtn, { backgroundColor: colors.surface }]}
+              style={styles.editProfileBtn}
               onPress={() => setShowEditProfileModal(true)}
               activeOpacity={0.7}
             >
-              <Ionicons name="pencil" size={15} color={colors.text} />
+              <Ionicons name="pencil" size={16} color="#0F172A" />
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* ── 2. Appearance & Theme Selection ──────────────────────────── */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>APPEARANCE</Text>
-        </View>
+        {/* ── 2. Appearance Section ────────────────────────────────────── */}
+        <Text style={styles.sectionTitle}>Appearance</Text>
 
-        <View
-          style={[
-            styles.themeSwitcherCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
+        <View style={styles.themeSwitcherCard}>
           {([
             { mode: 'light', label: 'Pure Light', icon: 'sunny-outline' },
             { mode: 'dark', label: 'AMOLED Dark', icon: 'moon' },
@@ -319,23 +330,20 @@ export default function AccountScreen() {
                 key={mode}
                 style={[
                   styles.themePill,
-                  isSelected && [styles.themePillActive, { backgroundColor: colors.primary }],
+                  isSelected && styles.themePillActive,
                 ]}
                 onPress={() => setThemeMode(mode as ThemeMode)}
                 activeOpacity={0.8}
               >
                 <Ionicons
                   name={icon as any}
-                  size={14}
-                  color={isSelected ? colors.primaryForeground : colors.textSecondary}
+                  size={15}
+                  color={isSelected ? '#0F172A' : '#64748B'}
                 />
                 <Text
                   style={[
                     styles.themePillText,
-                    {
-                      color: isSelected ? colors.primaryForeground : colors.textSecondary,
-                      fontWeight: isSelected ? '800' : '600',
-                    },
+                    isSelected ? styles.themePillTextActive : null,
                   ]}
                 >
                   {label}
@@ -345,239 +353,227 @@ export default function AccountScreen() {
           })}
         </View>
 
-        {/* ── 3. Registered EV Vehicles ─────────────────────────────────── */}
+        {/* ── 3. Registered Vehicles Section ───────────────────────────── */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-            REGISTERED VEHICLES ({vehicles.length})
+          <Text style={styles.sectionTitleNoMargin}>
+            Registered Vehicles ({vehicles.length})
           </Text>
-          <TouchableOpacity onPress={() => setShowAddVehicleModal(true)} activeOpacity={0.7}>
-            <Text style={[styles.actionLinkText, { color: colors.primary }]}>+ Add Vehicle</Text>
+          <TouchableOpacity
+            style={styles.actionLinkRow}
+            onPress={handleOpenAddVehicle}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.actionLinkText}>+ Add Vehicle</Text>
+            <Ionicons name="chevron-forward" size={13} color="#16A34A" />
           </TouchableOpacity>
         </View>
 
         {vehiclesLoading ? (
-          <SkeletonLoader height={80} borderRadiusValue={18} style={{ marginBottom: 12 }} />
+          <SkeletonLoader height={86} borderRadiusValue={22} style={{ marginBottom: 12 }} />
         ) : vehicles.length > 0 ? (
           vehicles.map((v) => (
-            <View
-              key={v.id}
-              style={[
-                styles.vehicleCard,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              <View style={styles.vehicleCardLeft}>
-                <View style={[styles.carIconBubble, { backgroundColor: colors.surface }]}>
-                  <Ionicons name="car-sport" size={18} color={colors.primary} />
-                </View>
-                <View>
-                  <Text style={[styles.vehicleModelText, { color: colors.text }]}>
-                    {v.make} {v.model} ({v.year})
-                  </Text>
-                  <Text style={[styles.vehicleSpecText, { color: colors.textSecondary }]}>
-                    {v.battery_type || '51.2V LFP'} • {v.battery_capacity_kwh} kWh
-                  </Text>
+            <View key={v.id} style={styles.vehicleCard}>
+              {/* Vehicle Graphic Thumbnail */}
+              <View style={styles.vehicleGraphicBox}>
+                <Ionicons name="car-sport" size={26} color="#334155" />
+                <View style={styles.evGreenPlateStrip}>
+                  <Text style={styles.evGreenPlateText}>EV</Text>
                 </View>
               </View>
 
-              <View style={styles.vehicleCardRight}>
-                <View style={[styles.plateBadge, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <Text style={[styles.plateText, { color: colors.text }]}>
-                    {v.license_plate}
-                  </Text>
+              {/* Vehicle Specs Column */}
+              <View style={styles.vehicleInfoCol}>
+                <Text style={styles.vehicleModelText} numberOfLines={1}>
+                  {v.make} {v.model} ({v.year})
+                </Text>
+                <Text style={styles.vehicleSpecText}>
+                  {v.battery_type || 'LFP_48V_30AH'} • {v.battery_capacity_kwh} kWh
+                </Text>
+                <View style={styles.plateBadge}>
+                  <Text style={styles.plateText}>{v.license_plate}</Text>
                 </View>
-
-                <TouchableOpacity
-                  style={[styles.deleteVehicleBtn, { backgroundColor: colors.surface }]}
-                  onPress={() => handleDeleteVehicle(v.id, `${v.make} ${v.model}`)}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons name="trash-outline" size={15} color={colors.danger} />
-                </TouchableOpacity>
               </View>
+
+              {/* Delete Trash Button */}
+              <TouchableOpacity
+                style={styles.deleteVehicleBtn}
+                onPress={() => handleDeleteVehicle(v.id, `${v.make} ${v.model}`)}
+                disabled={deletingVehicleId === v.id}
+                activeOpacity={0.7}
+              >
+                {deletingVehicleId === v.id ? (
+                  <ActivityIndicator size="small" color="#EF4444" />
+                ) : (
+                  <Ionicons name="trash-outline" size={17} color="#EF4444" />
+                )}
+              </TouchableOpacity>
             </View>
           ))
         ) : (
-          <View
-            style={[
-              styles.emptyVehicleCard,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <Ionicons name="car-outline" size={24} color={colors.textMuted} />
-            <Text style={[styles.emptyVehicleTitle, { color: colors.text }]}>
-              No Vehicles Registered
-            </Text>
-            <Text style={[styles.emptyVehicleSub, { color: colors.textSecondary }]}>
+          <View style={styles.emptyVehicleCard}>
+            <Ionicons name="car-outline" size={26} color="#94A3B8" />
+            <Text style={styles.emptyVehicleTitle}>No Vehicles Registered</Text>
+            <Text style={styles.emptyVehicleSub}>
               Register your EV to unlock instant battery slot reservations and telemetry.
             </Text>
             <TouchableOpacity
-              style={[styles.addVehiclePillBtn, { backgroundColor: colors.primary }]}
-              onPress={() => setShowAddVehicleModal(true)}
+              style={styles.addVehiclePillBtn}
+              onPress={handleOpenAddVehicle}
               activeOpacity={0.8}
             >
-              <Text style={[styles.addVehicleBtnText, { color: colors.primaryForeground }]}>
-                Register Vehicle
-              </Text>
+              <Text style={styles.addVehicleBtnText}>+ Register Vehicle</Text>
             </TouchableOpacity>
           </View>
         )}
 
-        {/* ── 4. Subscription Management ───────────────────────────────── */}
+        {/* ── 4. Subscription Plan Section ─────────────────────────────── */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-            SUBSCRIPTION PLAN
-          </Text>
-          <TouchableOpacity onPress={() => setShowPlansModal(true)} activeOpacity={0.7}>
-            <Text style={[styles.actionLinkText, { color: colors.primary }]}>Browse Plans →</Text>
+          <Text style={styles.sectionTitleNoMargin}>Subscription Plan</Text>
+          <TouchableOpacity
+            style={styles.actionLinkRow}
+            onPress={() => setShowPlansModal(true)}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.actionLinkText}>Browse Plans</Text>
+            <Ionicons name="chevron-forward" size={13} color="#16A34A" />
           </TouchableOpacity>
         </View>
 
         {subLoading ? (
-          <SkeletonLoader height={80} borderRadiusValue={18} style={{ marginBottom: 12 }} />
+          <SkeletonLoader height={86} borderRadiusValue={22} style={{ marginBottom: 12 }} />
         ) : activeSub ? (
-          <View
-            style={[
-              styles.subscriptionCard,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.subCardTop}>
-              <View>
-                <Text style={[styles.subPlanTitle, { color: colors.text }]}>
-                  {activeSub.plan_name}
-                </Text>
-                <Text style={[styles.subPlanDetail, { color: colors.textSecondary }]}>
-                  {activeSub.billing_cycle} Auto-Renew • ₹{activeSub.price_inr.toFixed(0)}
-                </Text>
-              </View>
-
-              <View style={[styles.swapsLeftBadge, { backgroundColor: colors.primarySubtle }]}>
-                <Ionicons name="repeat" size={12} color={colors.primary} />
-                <Text style={[styles.swapsLeftText, { color: colors.primary }]}>
-                  {activeSub.remaining_swaps !== null
-                    ? `${activeSub.remaining_swaps} Swaps Left`
-                    : 'Unlimited'}
-                </Text>
-              </View>
+          <View style={styles.subscriptionCard}>
+            <View style={styles.crownBubble}>
+              <MaterialCommunityIcons name="crown" size={24} color="#16A34A" />
             </View>
+
+            <View style={styles.subCardMiddle}>
+              <Text style={styles.subPlanTitle}>{activeSub.plan_name}</Text>
+              <Text style={styles.subPlanDetail}>
+                {activeSub.remaining_swaps !== null
+                  ? `${activeSub.remaining_swaps} swaps remaining in billing cycle.`
+                  : 'Unlimited battery swaps across all hubs.'}
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.choosePlanBtn}
+              onPress={() => setShowPlansModal(true)}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.choosePlanBtnText}>Manage</Text>
+            </TouchableOpacity>
           </View>
         ) : (
-          <View
-            style={[
-              styles.noSubActionCard,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.noSubInfo}>
-              <Text style={[styles.noSubTitle, { color: colors.text }]}>
-                No Active Subscription
-              </Text>
-              <Text style={[styles.noSubDetail, { color: colors.textSecondary }]}>
+          <View style={styles.subscriptionCard}>
+            <View style={styles.crownBubble}>
+              <MaterialCommunityIcons name="crown" size={24} color="#16A34A" />
+            </View>
+
+            <View style={styles.subCardMiddle}>
+              <Text style={styles.subPlanTitle}>No Active Subscription</Text>
+              <Text style={styles.subPlanDetail}>
                 Subscribe to a BaaS plan for unlimited or discounted battery swaps.
               </Text>
             </View>
+
             <TouchableOpacity
-              style={[styles.choosePlanBtn, { backgroundColor: colors.primary }]}
+              style={styles.choosePlanBtn}
               onPress={() => setShowPlansModal(true)}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
             >
-              <Text style={[styles.choosePlanText, { color: colors.primaryForeground }]}>
-                Choose Plan
-              </Text>
+              <Text style={styles.choosePlanBtnText}>Choose Plan</Text>
             </TouchableOpacity>
           </View>
         )}
 
-        {/* ── 5. System Settings & Server Host Configuration ───────────── */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>SYSTEM & APP</Text>
-        </View>
+        {/* ── 5. System & App Section ──────────────────────────────────── */}
+        <Text style={styles.sectionTitle}>System & App</Text>
 
-        <View
-          style={[
-            styles.settingsGroupCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
+        <View style={styles.settingsGroupCard}>
+          {/* Backend Server Host */}
           <TouchableOpacity
-            style={[styles.settingsRow, { borderBottomColor: colors.borderSubtle }]}
+            style={styles.settingsRow}
             onPress={() => setShowConfigModal(true)}
             activeOpacity={0.7}
           >
             <View style={styles.settingsRowLeft}>
-              <Ionicons name="server-outline" size={18} color={colors.primary} />
+              <Ionicons name="server-outline" size={20} color="#16A34A" />
               <View>
-                <Text style={[styles.settingsRowLabel, { color: colors.text }]}>
-                  Backend Server Host
-                </Text>
-                <Text style={[styles.settingsRowValue, { color: colors.textSecondary }]}>
-                  {currentApiUrl || 'Default LAN'}
+                <Text style={styles.settingsRowLabel}>Backend Server Host</Text>
+                <Text style={styles.settingsRowValue}>
+                  {currentApiUrl.replace('https://', '').replace('http://', '') || '10.55.1.107:8000'}
                 </Text>
               </View>
             </View>
-            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+            <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
           </TouchableOpacity>
 
-          <View style={[styles.settingsRow, { borderBottomColor: colors.borderSubtle }]}>
-            <View style={styles.settingsRowLeft}>
-              <Ionicons name="notifications-outline" size={18} color={colors.primary} />
-              <Text style={[styles.settingsRowLabel, { color: colors.text }]}>
-                Push Notifications
-              </Text>
-            </View>
-            <Text style={[styles.settingsRowValue, { color: colors.primary }]}>Active</Text>
-          </View>
+          <View style={styles.settingsDivider} />
 
+          {/* Push Notifications */}
           <View style={styles.settingsRow}>
             <View style={styles.settingsRowLeft}>
-              <Ionicons name="shield-checkmark-outline" size={18} color={colors.primary} />
-              <Text style={[styles.settingsRowLabel, { color: colors.text }]}>
-                Biometric FaceID / TouchID
-              </Text>
+              <Ionicons name="notifications-outline" size={20} color="#16A34A" />
+              <Text style={styles.settingsRowLabel}>Push Notifications</Text>
             </View>
-            <Text style={[styles.settingsRowValue, { color: colors.primary }]}>Enabled</Text>
+            <View style={styles.settingsRowRight}>
+              <View style={styles.statusPill}>
+                <Text style={styles.statusPillText}>Active</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+            </View>
+          </View>
+
+          <View style={styles.settingsDivider} />
+
+          {/* Biometric FaceID / TouchID */}
+          <View style={styles.settingsRow}>
+            <View style={styles.settingsRowLeft}>
+              <Ionicons name="shield-checkmark-outline" size={20} color="#16A34A" />
+              <Text style={styles.settingsRowLabel}>Biometric FaceID / TouchID</Text>
+            </View>
+            <View style={styles.settingsRowRight}>
+              <View style={styles.statusPill}>
+                <Text style={styles.statusPillText}>Enabled</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+            </View>
           </View>
         </View>
 
-        {/* ── 6. Clean Sign Out Action ─────────────────────────────────── */}
+        {/* ── 6. Sign Out Button ───────────────────────────────────────── */}
         <TouchableOpacity
-          style={[
-            styles.signOutBtn,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
+          style={styles.signOutBtn}
           onPress={handleLogout}
           activeOpacity={0.8}
         >
-          <Ionicons name="log-out-outline" size={18} color={colors.danger} />
-          <Text style={[styles.signOutText, { color: colors.danger }]}>Sign Out</Text>
+          <Ionicons name="log-out-outline" size={19} color="#DC2626" />
+          <Text style={styles.signOutText}>Sign Out</Text>
         </TouchableOpacity>
       </ScrollView>
 
       {/* ── MODAL A: EDIT PROFILE ────────────────────────────────────── */}
       <Modal visible={showEditProfileModal} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalSheet,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
+          <View style={styles.modalSheet}>
             <View style={styles.modalHeaderRow}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>Edit Profile</Text>
+              <Text style={styles.modalTitle}>Edit Profile</Text>
               <TouchableOpacity onPress={() => setShowEditProfileModal(false)}>
-                <Ionicons name="close" size={20} color={colors.text} />
+                <Ionicons name="close" size={22} color="#0F172A" />
               </TouchableOpacity>
             </View>
 
             <Input
-              label="FULL NAME"
+              label="Full Name"
+              labelIcon="person-outline"
               value={editFullName}
               onChangeText={setEditFullName}
-              placeholder="e.g. Gerald Walker"
+              placeholder="e.g. Arjun Sharma"
             />
             <Input
-              label="PHONE NUMBER"
+              label="Phone Number"
+              labelIcon="call-outline"
               value={editPhone}
               onChangeText={setEditPhone}
               placeholder="+91 98765 43210"
@@ -585,16 +581,15 @@ export default function AccountScreen() {
             />
 
             <TouchableOpacity
-              style={[styles.modalSaveBtn, { backgroundColor: colors.primary }]}
+              style={styles.modalSaveBtn}
               onPress={handleSaveProfile}
               disabled={isUpdatingProfile}
+              activeOpacity={0.85}
             >
               {isUpdatingProfile ? (
-                <ActivityIndicator size="small" color={colors.primaryForeground} />
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text style={[styles.modalSaveText, { color: colors.primaryForeground }]}>
-                  Save Changes
-                </Text>
+                <Text style={styles.modalSaveText}>Save Changes</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -604,48 +599,107 @@ export default function AccountScreen() {
       {/* ── MODAL B: ADD VEHICLE ──────────────────────────────────────── */}
       <Modal visible={showAddVehicleModal} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalSheet,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
+          <View style={[styles.modalSheet, { maxHeight: '88%' }]}>
             <View style={styles.modalHeaderRow}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>Register EV Vehicle</Text>
+              <View>
+                <Text style={styles.modalTitle}>Register EV Vehicle</Text>
+                <Text style={styles.modalSubTitle}>Add an electric vehicle to your BaaS account</Text>
+              </View>
               <TouchableOpacity onPress={() => setShowAddVehicleModal(false)}>
-                <Ionicons name="close" size={20} color={colors.text} />
+                <Ionicons name="close" size={22} color="#0F172A" />
               </TouchableOpacity>
             </View>
 
-            <Input label="MAKE" value={vMake} onChangeText={setVMake} placeholder="Ather" />
-            <Input label="MODEL" value={vModel} onChangeText={setVModel} placeholder="450X" />
-            <Input
-              label="LICENSE PLATE"
-              value={vPlate}
-              onChangeText={setVPlate}
-              placeholder="KA01EV1234"
-              autoCapitalize="characters"
-            />
-            <Input
-              label="BATTERY PACK SPEC"
-              value={vBatteryType}
-              onChangeText={setVBatteryType}
-              placeholder="51.2V-30Ah"
-            />
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+              {/* Quick EV Presets */}
+              <Text style={styles.presetSectionLabel}>POPULAR EV MODELS (TAP TO PREFILL)</Text>
+              <View style={styles.presetChipsRow}>
+                {[
+                  { make: 'Ather', model: '450X', pack: 'LFP_48V_30AH', kwh: '2.9' },
+                  { make: 'Ola', model: 'S1 Pro', pack: 'LFP_48V_30AH', kwh: '4.0' },
+                  { make: 'Hyundai', model: 'Creta EV', pack: 'LFP_48V_30AH', kwh: '3.7' },
+                  { make: 'Tata', model: 'Nexon EV', pack: 'LFP_48V_30AH', kwh: '3.2' },
+                ].map((item) => (
+                  <TouchableOpacity
+                    key={`${item.make}-${item.model}`}
+                    style={[
+                      styles.presetChip,
+                      vMake === item.make && vModel === item.model && styles.presetChipActive,
+                    ]}
+                    onPress={() => handleSelectPreset(item.make, item.model, item.pack, item.kwh)}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.presetChipText,
+                        vMake === item.make && vModel === item.model && styles.presetChipTextActive,
+                      ]}
+                    >
+                      {item.make} {item.model}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
 
-            <TouchableOpacity
-              style={[styles.modalSaveBtn, { backgroundColor: colors.primary }]}
-              onPress={handleAddVehicle}
-              disabled={isAddingVehicle}
-            >
-              {isAddingVehicle ? (
-                <ActivityIndicator size="small" color={colors.primaryForeground} />
-              ) : (
-                <Text style={[styles.modalSaveText, { color: colors.primaryForeground }]}>
-                  Add Vehicle
-                </Text>
-              )}
-            </TouchableOpacity>
+              <Input
+                label="Make"
+                labelIcon="car-outline"
+                value={vMake}
+                onChangeText={setVMake}
+                placeholder="e.g. Ather, Hyundai, Ola"
+              />
+              <Input
+                label="Model"
+                labelIcon="car-sport-outline"
+                value={vModel}
+                onChangeText={setVModel}
+                placeholder="e.g. 450X, Creta EV"
+              />
+              <Input
+                label="License Plate Number"
+                labelIcon="card-outline"
+                value={vPlate}
+                onChangeText={setVPlate}
+                placeholder="e.g. KA01AB1234"
+                autoCapitalize="characters"
+              />
+              <Input
+                label="Model Year"
+                labelIcon="calendar-outline"
+                value={vYear}
+                onChangeText={setVYear}
+                placeholder="2024"
+                keyboardType="numeric"
+              />
+              <Input
+                label="Battery Pack Spec"
+                labelIcon="battery-charging-outline"
+                value={vBatteryType}
+                onChangeText={setVBatteryType}
+                placeholder="LFP_48V_30AH"
+              />
+              <Input
+                label="Battery Capacity (kWh)"
+                labelIcon="flash-outline"
+                value={vCapacityKwh}
+                onChangeText={setVCapacityKwh}
+                placeholder="2.9"
+                keyboardType="decimal-pad"
+              />
+
+              <TouchableOpacity
+                style={styles.modalSaveBtn}
+                onPress={handleAddVehicle}
+                disabled={isAddingVehicle}
+                activeOpacity={0.85}
+              >
+                {isAddingVehicle ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalSaveText}>Add Vehicle</Text>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -653,63 +707,44 @@ export default function AccountScreen() {
       {/* ── MODAL C: BROWSE SUBSCRIPTION PLANS ────────────────────────── */}
       <Modal visible={showPlansModal} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalSheet,
-              { backgroundColor: colors.card, borderColor: colors.border, maxHeight: '80%' },
-            ]}
-          >
+          <View style={[styles.modalSheet, { maxHeight: '80%' }]}>
             <View style={styles.modalHeaderRow}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>
-                Subscription Plans
-              </Text>
+              <Text style={styles.modalTitle}>Subscription Plans</Text>
               <TouchableOpacity onPress={() => setShowPlansModal(false)}>
-                <Ionicons name="close" size={20} color={colors.text} />
+                <Ionicons name="close" size={22} color="#0F172A" />
               </TouchableOpacity>
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
               {plans.map((p) => (
-                <View
-                  key={p.id}
-                  style={[
-                    styles.planOptionCard,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
-                  ]}
-                >
+                <View key={p.id} style={styles.planOptionCard}>
                   <View style={styles.planCardTop}>
                     <View>
-                      <Text style={[styles.planCardName, { color: colors.text }]}>{p.name}</Text>
-                      <Text style={[styles.planCardSwaps, { color: colors.primary }]}>
-                        {p.swaps_included !== null ? `${p.swaps_included} Swaps / Cycle` : 'Unlimited Swaps'}
+                      <Text style={styles.planCardName}>{p.name}</Text>
+                      <Text style={styles.planCardSwaps}>
+                        {p.swaps_included !== 0 ? `${p.swaps_included} Swaps / Cycle` : 'Unlimited Swaps'}
                       </Text>
                     </View>
-                    <Text style={[styles.planCardPrice, { color: colors.text }]}>
-                      ₹{p.price_inr.toFixed(0)}
-                    </Text>
+                    <Text style={styles.planCardPrice}>₹{p.price_inr.toFixed(0)}</Text>
                   </View>
 
-                  <Text style={[styles.planCardDesc, { color: colors.textSecondary }]}>
+                  <Text style={styles.planCardDesc}>
                     {p.description || 'Full battery swap access across all BaaS automated hubs.'}
                   </Text>
 
                   <TouchableOpacity
                     style={[
                       styles.subscribeBtn,
-                      {
-                        backgroundColor: colors.primary,
-                        opacity: subscribingPlanId === p.id ? 0.7 : 1,
-                      },
+                      { opacity: subscribingPlanId === p.id ? 0.7 : 1 },
                     ]}
                     onPress={() => handleSubscribePlan(p)}
                     disabled={subscribingPlanId !== null}
+                    activeOpacity={0.85}
                   >
                     {subscribingPlanId === p.id ? (
-                      <ActivityIndicator size="small" color={colors.primaryForeground} />
+                      <ActivityIndicator size="small" color="#FFFFFF" />
                     ) : (
-                      <Text style={[styles.subscribeBtnText, { color: colors.primaryForeground }]}>
-                        Subscribe Now
-                      </Text>
+                      <Text style={styles.subscribeBtnText}>Subscribe Now</Text>
                     )}
                   </TouchableOpacity>
                 </View>
@@ -722,40 +757,38 @@ export default function AccountScreen() {
       {/* ── MODAL D: SERVER CONFIGURATION ─────────────────────────────── */}
       <Modal visible={showConfigModal} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalSheet,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
+          <View style={styles.modalSheet}>
             <View style={styles.modalHeaderRow}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>Backend Server Host</Text>
+              <Text style={styles.modalTitle}>Backend Server Host</Text>
               <TouchableOpacity onPress={() => setShowConfigModal(false)}>
-                <Ionicons name="close" size={20} color={colors.text} />
+                <Ionicons name="close" size={22} color="#0F172A" />
               </TouchableOpacity>
             </View>
 
             <Input
-              label="API BASE URL"
+              label="API Base URL"
+              labelIcon="link-outline"
               value={editApiUrl}
               onChangeText={setEditApiUrl}
-              placeholder="http://10.89.0.70:8000"
+              placeholder="http://10.55.1.107:8000"
               autoCapitalize="none"
             />
 
             <View style={styles.configModalActions}>
               <TouchableOpacity
-                style={[styles.resetHostBtn, { backgroundColor: colors.surface }]}
+                style={styles.resetHostBtn}
                 onPress={handleResetApiUrl}
+                activeOpacity={0.7}
               >
-                <Text style={[styles.resetHostText, { color: colors.textSecondary }]}>Reset Default</Text>
+                <Text style={styles.resetHostText}>Reset Default</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.saveHostBtn, { backgroundColor: colors.primary }]}
+                style={styles.saveHostBtn}
                 onPress={handleSaveApiUrl}
+                activeOpacity={0.85}
               >
-                <Text style={[styles.saveHostText, { color: colors.primaryForeground }]}>Save Host</Text>
+                <Text style={styles.saveHostText}>Save Host</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -768,33 +801,72 @@ export default function AccountScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    backgroundColor: '#F5FAF6',
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 40,
   },
+
+  /* Ambient Glow */
+  bgBlobTopRight: {
+    position: 'absolute',
+    top: -30,
+    right: -40,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: 'rgba(34, 197, 94, 0.08)',
+  },
+
+  /* ── 1. Profile Card ────────────────────────── */
   profileCard: {
-    padding: 16,
-    borderRadius: 22,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 18,
     borderWidth: 1,
+    borderColor: '#F1F5F9',
     marginBottom: 16,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    elevation: 3,
   },
   profileRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+  },
+  avatarContainer: {
+    position: 'relative',
+    marginRight: 14,
   },
   avatarBubble: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#D9F99D',
     justifyContent: 'center',
     alignItems: 'center',
   },
   avatarLetter: {
-    fontSize: 20,
+    fontSize: 28,
     fontWeight: '800',
+    color: '#15803D',
+  },
+  avatarCheckBadge: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#16A34A',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   profileInfoCol: {
     flex: 1,
@@ -802,363 +874,513 @@ const styles = StyleSheet.create({
   nameVerifiedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginBottom: 2,
+    gap: 8,
+    marginBottom: 3,
   },
   userNameText: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
-    letterSpacing: -0.2,
+    color: '#0F172A',
+    letterSpacing: -0.3,
   },
   verifiedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#EBF8EE',
+    paddingVertical: 2.5,
+    paddingHorizontal: 7,
+    borderRadius: 12,
     gap: 3,
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: 9999,
   },
   verifiedText: {
-    fontSize: 10,
+    fontSize: 11.5,
     fontWeight: '700',
+    color: '#16A34A',
   },
   userEmailText: {
-    fontSize: 12,
+    fontSize: 13,
+    color: '#64748B',
+    fontWeight: '500',
   },
   userPhoneText: {
-    fontSize: 11,
+    fontSize: 13,
+    color: '#64748B',
+    fontWeight: '500',
     marginTop: 1,
   },
   editProfileBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#F1F5F9',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+
+  /* ── 2. Appearance Section ──────────────────── */
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginTop: 16,
+    marginBottom: 10,
+    letterSpacing: -0.2,
+  },
+  sectionTitleNoMargin: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.2,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 6,
-    marginBottom: 8,
+    marginTop: 18,
+    marginBottom: 10,
   },
-  sectionTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+  actionLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   actionLinkText: {
-    fontSize: 12,
+    fontSize: 13.5,
     fontWeight: '700',
+    color: '#16A34A',
   },
+
   themeSwitcherCard: {
     flexDirection: 'row',
-    padding: 3,
-    borderRadius: 9999,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 30,
+    padding: 5,
     borderWidth: 1,
-    marginBottom: 16,
+    borderColor: '#F1F5F9',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    elevation: 2,
   },
   themePill: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 8,
-    borderRadius: 9999,
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: 22,
   },
   themePillActive: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
+    backgroundColor: '#A3E635',
   },
   themePillText: {
-    fontSize: 11,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#64748B',
   },
+  themePillTextActive: {
+    color: '#0F172A',
+    fontWeight: '700',
+  },
+
+  /* ── 3. Registered Vehicles ─────────────────── */
   vehicleCard: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
     padding: 14,
-    borderRadius: 20,
     borderWidth: 1,
+    borderColor: '#F1F5F9',
     marginBottom: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
   },
-  vehicleCardLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  carIconBubble: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  vehicleGraphicBox: {
+    width: 82,
+    height: 56,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
     justifyContent: 'center',
     alignItems: 'center',
+    position: 'relative',
+    marginRight: 12,
+  },
+  evGreenPlateStrip: {
+    position: 'absolute',
+    bottom: 4,
+    backgroundColor: '#16A34A',
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 3,
+  },
+  evGreenPlateText: {
+    color: '#FFFFFF',
+    fontSize: 8,
+    fontWeight: '800',
+  },
+  vehicleInfoCol: {
+    flex: 1,
   },
   vehicleModelText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
+    color: '#0F172A',
     letterSpacing: -0.2,
   },
   vehicleSpecText: {
-    fontSize: 11,
+    fontSize: 12,
+    color: '#64748B',
     marginTop: 2,
-  },
-  vehicleCardRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    marginBottom: 6,
   },
   plateBadge: {
-    paddingVertical: 4,
+    backgroundColor: '#F1F5F9',
+    paddingVertical: 3,
     paddingHorizontal: 8,
-    borderRadius: 8,
-    borderWidth: 1,
+    borderRadius: 6,
+    alignSelf: 'flex-start',
   },
   plateText: {
     fontSize: 11,
     fontWeight: '800',
+    color: '#334155',
     letterSpacing: 0.5,
   },
   deleteVehicleBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#FEF2F2',
     justifyContent: 'center',
     alignItems: 'center',
+    marginLeft: 8,
   },
   emptyVehicleCard: {
-    padding: 24,
-    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    padding: 22,
+    borderRadius: 22,
     borderWidth: 1,
+    borderColor: '#F1F5F9',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   emptyVehicleTitle: {
     fontSize: 15,
     fontWeight: '800',
+    color: '#0F172A',
   },
   emptyVehicleSub: {
     fontSize: 12,
+    color: '#64748B',
     textAlign: 'center',
     marginBottom: 8,
   },
   addVehiclePillBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 9999,
+    backgroundColor: '#16A34A',
+    paddingVertical: 9,
+    paddingHorizontal: 18,
+    borderRadius: 20,
   },
   addVehicleBtnText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
+
+  /* ── 4. Subscription Plan ───────────────────── */
   subscriptionCard: {
-    padding: 14,
-    borderRadius: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    marginBottom: 16,
+    borderColor: 'rgba(34, 197, 94, 0.22)',
+    borderRadius: 22,
+    padding: 16,
+    marginBottom: 14,
   },
-  subCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  crownBubble: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#DCFCE7',
+    justifyContent: 'center',
     alignItems: 'center',
+    marginRight: 12,
   },
-  subPlanTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-  },
-  subPlanDetail: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  swapsLeftBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 9999,
-  },
-  swapsLeftText: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  noSubActionCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 14,
-    borderRadius: 20,
-    borderWidth: 1,
-    marginBottom: 16,
-  },
-  noSubInfo: {
+  subCardMiddle: {
     flex: 1,
     marginRight: 10,
   },
-  noSubTitle: {
-    fontSize: 14,
+  subPlanTitle: {
+    fontSize: 14.5,
     fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.2,
   },
-  noSubDetail: {
-    fontSize: 11,
+  subPlanDetail: {
+    fontSize: 11.5,
+    color: '#64748B',
     marginTop: 2,
+    lineHeight: 16,
   },
   choosePlanBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 9999,
-  },
-  choosePlanText: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  settingsGroupCard: {
+    backgroundColor: '#A3E635',
+    paddingVertical: 9,
+    paddingHorizontal: 16,
     borderRadius: 20,
+  },
+  choosePlanBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+
+  /* ── 5. System & App ────────────────────────── */
+  settingsGroupCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
     borderWidth: 1,
+    borderColor: '#F1F5F9',
     overflow: 'hidden',
-    marginBottom: 16,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
   },
   settingsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 14,
-    borderBottomWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   settingsRowLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     flex: 1,
   },
   settingsRowLabel: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
+    color: '#0F172A',
   },
   settingsRowValue: {
-    fontSize: 11,
-    marginTop: 1,
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
   },
+  settingsRowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  statusPill: {
+    backgroundColor: '#EBF8EE',
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
+    borderRadius: 12,
+  },
+  statusPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#16A34A',
+  },
+  settingsDivider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginHorizontal: 16,
+  },
+
+  /* ── 6. Sign Out Button ─────────────────────── */
   signOutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 14,
-    borderRadius: 9999,
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    marginTop: 6,
-    marginBottom: 20,
+    borderColor: '#FEE2E2',
+    height: 52,
+    borderRadius: 26,
+    marginTop: 18,
+    marginBottom: 24,
   },
   signOutText: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#DC2626',
   },
+
+  /* ── MODALS ─────────────────────────────────── */
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
     justifyContent: 'flex-end',
   },
   modalSheet: {
+    backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    padding: 20,
+    padding: 22,
     paddingBottom: 36,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    elevation: 8,
   },
   modalHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   modalTitle: {
     fontSize: 18,
     fontWeight: '800',
+    color: '#0F172A',
+  },
+  modalSubTitle: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  presetSectionLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.5,
+    marginBottom: 8,
+  },
+  presetChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 14,
+  },
+  presetChip: {
+    backgroundColor: '#F1F5F9',
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  presetChipActive: {
+    backgroundColor: '#EBF8EE',
+    borderColor: '#DCFCE7',
+  },
+  presetChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  presetChipTextActive: {
+    color: '#16A34A',
   },
   modalSaveBtn: {
-    height: 48,
-    borderRadius: 9999,
+    backgroundColor: '#16A34A',
+    height: 50,
+    borderRadius: 25,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 14,
+    marginTop: 8,
   },
   modalSaveText: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
+
+  /* Plan Option Cards */
   planOptionCard: {
-    padding: 14,
-    borderRadius: 18,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 20,
     borderWidth: 1,
-    marginBottom: 10,
+    borderColor: '#E2E8F0',
+    padding: 16,
+    marginBottom: 12,
   },
   planCardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 4,
+    marginBottom: 6,
   },
   planCardName: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
+    color: '#0F172A',
   },
   planCardSwaps: {
     fontSize: 12,
     fontWeight: '700',
+    color: '#16A34A',
+    marginTop: 2,
   },
   planCardPrice: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '900',
+    color: '#0F172A',
   },
   planCardDesc: {
-    fontSize: 11,
-    marginBottom: 10,
+    fontSize: 12,
+    color: '#64748B',
+    marginBottom: 12,
+    lineHeight: 18,
   },
   subscribeBtn: {
+    backgroundColor: '#16A34A',
     paddingVertical: 10,
-    borderRadius: 9999,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   subscribeBtnText: {
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
+
+  /* Config Host Modal */
   configModalActions: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 12,
+    marginTop: 8,
   },
   resetHostBtn: {
     flex: 1,
-    height: 44,
-    borderRadius: 9999,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
   resetHostText: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
+    color: '#475569',
   },
   saveHostBtn: {
     flex: 1,
-    height: 44,
-    borderRadius: 9999,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#16A34A',
     alignItems: 'center',
     justifyContent: 'center',
   },
   saveHostText: {
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

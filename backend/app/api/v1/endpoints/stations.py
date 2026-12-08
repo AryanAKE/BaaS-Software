@@ -50,6 +50,8 @@ class StationOut(BaseModel):
     charging_batteries: int    # batteries currently charging in rack
     active_reservations: int   # reservations currently holding capacity
     available_capacity: int    # net remaining capacity available for new bookings
+    operator_name: str | None = None
+    operator_email: str | None = None
     updated_at: datetime
     model_config = {"from_attributes": True}
 
@@ -121,6 +123,7 @@ def _compute_station_metrics(station: Station, db: Session, target_time: datetim
 
 def _station_to_out(station: Station, db: Session) -> StationOut:
     metrics = _compute_station_metrics(station, db)
+    op = db.get(User, station.operator_id) if station.operator_id else None
     return StationOut(
         id=station.id,
         name=station.name,
@@ -137,6 +140,8 @@ def _station_to_out(station: Station, db: Session) -> StationOut:
         charging_batteries=metrics["charging_batteries"],
         active_reservations=metrics["active_reservations"],
         available_capacity=metrics["available_capacity"],
+        operator_name=op.full_name if op else None,
+        operator_email=op.email if op else None,
         updated_at=station.updated_at,
     )
 

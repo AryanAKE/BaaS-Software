@@ -1,6 +1,6 @@
 /**
  * BaaS Customer Mobile — Login Screen
- * Redesigned with Modern Organic EV aesthetic (Light & Dark AMOLED).
+ * Redesigned to match the Organic EV Green design aesthetic.
  */
 import React, { useState, useEffect } from 'react';
 import {
@@ -12,21 +12,18 @@ import {
   Platform,
   TouchableOpacity,
   Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useTheme } from '../../src/context/ThemeContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { Input } from '../../src/components/Input';
-import { Button } from '../../src/components/Button';
-import { spacing, borderRadius } from '../../src/constants/theme';
 import { getApiBaseUrl, setApiBaseUrl, resetApiBaseUrl } from '../../src/constants/config';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { colors, isDark } = useTheme();
   const { login } = useAuth();
 
   const [email, setEmail] = useState('');
@@ -119,7 +116,12 @@ export default function LoginScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={styles.safeArea}>
+      {/* Decorative Organic Background Accents */}
+      <View style={styles.bgBlobTopLeft} pointerEvents="none" />
+      <View style={styles.bgBlobTopRight} pointerEvents="none" />
+      <View style={styles.bgBlobBottom} pointerEvents="none" />
+
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.container}
@@ -127,45 +129,68 @@ export default function LoginScreen() {
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          removeClippedSubviews={false}
         >
-          {/* Top Host Pill */}
+          {/* Top Server Pill */}
           <View style={styles.topBar}>
             <TouchableOpacity
-              style={[styles.apiConfigPill, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              style={styles.apiConfigPill}
               onPress={() => setShowConfigModal(true)}
               activeOpacity={0.7}
             >
-              <Ionicons name="server-outline" size={13} color={colors.primary} />
-              <Text style={[styles.apiConfigText, { color: colors.textSecondary }]} numberOfLines={1}>
-                {currentApiUrl.replace('http://', '')}
+              <Ionicons name="server-outline" size={14} color="#16A34A" />
+              <Text style={styles.apiConfigText} numberOfLines={1}>
+                {currentApiUrl.replace('http://', '').replace('https://', '') || '10.55.1.107:8000'}
               </Text>
-              <Ionicons name="create-outline" size={12} color={colors.textMuted} />
+              <Ionicons name="open-outline" size={13} color="#94A3B8" />
             </TouchableOpacity>
           </View>
 
-          {/* Organic Leaf Badge & Header */}
+          {/* Organic Leaf Badge & Floating Leaves */}
           <View style={styles.header}>
-            <View style={[styles.logoBadge, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Ionicons name="leaf" size={28} color={colors.primary} />
+            <View style={styles.leafBadgeWrapper}>
+              {/* Floating Leaf Left */}
+              <Ionicons
+                name="leaf"
+                size={22}
+                color="#A7F3D0"
+                style={styles.floatingLeafLeft}
+              />
+
+              {/* Main Badge */}
+              <View style={styles.logoBadge}>
+                <Ionicons name="leaf" size={36} color="#16A34A" />
+              </View>
+
+              {/* Floating Leaf Right */}
+              <Ionicons
+                name="leaf"
+                size={18}
+                color="#86EFAC"
+                style={styles.floatingLeafRight}
+              />
             </View>
-            <Text style={[styles.title, { color: colors.text }]}>Welcome Back</Text>
-            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-              Sign in to manage your clean EV battery swaps and subscriptions
+
+            <Text style={styles.title}>Welcome Back</Text>
+            <Text style={styles.subtitle}>
+              Sign in to manage your clean EV battery swaps{'\n'}and subscriptions
             </Text>
           </View>
 
-          {/* Error Banner */}
+          {/* Server Error Banner */}
           {serverError ? (
-            <View style={[styles.errorBanner, { backgroundColor: colors.dangerSubtle, borderColor: colors.danger }]}>
-              <Ionicons name="alert-circle" size={18} color={colors.danger} />
-              <Text style={[styles.errorBannerText, { color: colors.danger }]}>{serverError}</Text>
+            <View style={styles.errorBanner}>
+              <Ionicons name="alert-circle" size={18} color="#DC2626" />
+              <Text style={styles.errorBannerText}>{serverError}</Text>
             </View>
           ) : null}
 
           {/* Form Card */}
-          <View style={[styles.form, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.card}>
             <Input
-              label="EMAIL ADDRESS"
+              label="Email Address"
+              labelIcon="mail-outline"
               placeholder="alex@example.com"
               leftIcon="mail-outline"
               value={email}
@@ -179,7 +204,8 @@ export default function LoginScreen() {
             />
 
             <Input
-              label="PASSWORD"
+              label="Password"
+              labelIcon="lock-closed-outline"
               placeholder="Your password"
               leftIcon="lock-closed-outline"
               isPassword
@@ -192,43 +218,50 @@ export default function LoginScreen() {
               autoComplete="password"
             />
 
-            {/* Quick Demo Pre-fill */}
+            {/* Quick Demo Pre-fill Button */}
             <TouchableOpacity
-              style={[styles.demoFillBtn, { backgroundColor: colors.primarySubtle, borderColor: colors.borderSubtle }]}
+              style={styles.demoFillBtn}
               onPress={handleFillDemo}
               activeOpacity={0.7}
             >
-              <Ionicons name="flash" size={14} color={colors.primary} />
-              <Text style={[styles.demoFillText, { color: colors.primary }]}>
+              <Ionicons name="flash" size={16} color="#16A34A" />
+              <Text style={styles.demoFillText}>
                 Use Demo Account (demo@baas.com)
               </Text>
             </TouchableOpacity>
 
-            <Button
-              title="Sign In"
+            {/* Sign In Button */}
+            <TouchableOpacity
+              style={[styles.submitBtn, isSubmitting && styles.submitBtnDisabled]}
               onPress={handleLogin}
-              loading={isSubmitting}
-              size="lg"
-              style={styles.submitBtn}
-            />
+              disabled={isSubmitting}
+              activeOpacity={0.85}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <View style={styles.submitBtnContent}>
+                  <Text style={styles.submitBtnText}>Sign In</Text>
+                  <Ionicons name="arrow-forward" size={18} color="#FFFFFF" style={{ marginLeft: 6 }} />
+                </View>
+              )}
+            </TouchableOpacity>
           </View>
 
-          {/* Register Prompt */}
+          {/* Footer Register Link */}
           <View style={styles.footer}>
-            <Text style={[styles.footerText, { color: colors.textSecondary }]}>
-              New to BaaS Platform?
-            </Text>
+            <Text style={styles.footerText}>New to BaaS Platform? </Text>
             <TouchableOpacity
               onPress={() => router.push('/(auth)/register')}
               activeOpacity={0.7}
             >
-              <Text style={[styles.footerLink, { color: colors.primary }]}> Create Account</Text>
+              <Text style={styles.footerLink}>Create Account</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Host Config Modal */}
+      {/* Host Configuration Modal */}
       <Modal
         visible={showConfigModal}
         transparent
@@ -236,18 +269,19 @@ export default function LoginScreen() {
         onRequestClose={() => setShowConfigModal(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Ionicons name="settings-outline" size={20} color={colors.primary} />
-              <Text style={[styles.modalTitle, { color: colors.text }]}>API Host Configuration</Text>
+              <Ionicons name="server" size={20} color="#16A34A" />
+              <Text style={styles.modalTitle}>API Server Address</Text>
             </View>
-            <Text style={[styles.modalDesc, { color: colors.textSecondary }]}>
-              Point the mobile client to your laptop's Wi-Fi IP address when testing with Expo Go on a physical iPhone.
+            <Text style={styles.modalDesc}>
+              Enter your backend server address (e.g., http://10.55.1.107:8000 when running on Wi-Fi).
             </Text>
 
             <Input
-              label="API BASE URL"
-              placeholder="http://10.89.0.70:8000"
+              label="Server URL"
+              labelIcon="link-outline"
+              placeholder="http://10.55.1.107:8000"
               value={editApiUrl}
               onChangeText={setEditApiUrl}
               autoCapitalize="none"
@@ -255,26 +289,28 @@ export default function LoginScreen() {
             />
 
             <View style={styles.modalActions}>
-              <Button
-                title="Reset Default"
-                variant="ghost"
-                size="sm"
+              <TouchableOpacity
+                style={styles.modalBtnReset}
                 onPress={handleResetApiUrl}
-              />
+                activeOpacity={0.7}
+              >
+                <Text style={styles.modalBtnResetText}>Reset</Text>
+              </TouchableOpacity>
               <View style={{ flex: 1 }} />
-              <Button
-                title="Cancel"
-                variant="secondary"
-                size="sm"
+              <TouchableOpacity
+                style={styles.modalBtnCancel}
                 onPress={() => setShowConfigModal(false)}
-                style={{ marginRight: spacing.sm }}
-              />
-              <Button
-                title="Save"
-                variant="primary"
-                size="sm"
+                activeOpacity={0.7}
+              >
+                <Text style={styles.modalBtnCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalBtnSave}
                 onPress={handleSaveApiUrl}
-              />
+                activeOpacity={0.7}
+              >
+                <Text style={styles.modalBtnSaveText}>Save</Text>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -286,139 +322,304 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    backgroundColor: '#F5FAF6',
   },
   container: {
     flex: 1,
   },
   scrollContent: {
-    padding: spacing.xl,
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    paddingBottom: 28,
     flexGrow: 1,
     justifyContent: 'center',
   },
+
+  /* Background Ambient Blobs */
+  bgBlobTopLeft: {
+    position: 'absolute',
+    top: -40,
+    left: -40,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: 'rgba(34, 197, 94, 0.08)',
+  },
+  bgBlobTopRight: {
+    position: 'absolute',
+    top: 60,
+    right: -60,
+    width: 200,
+    height: 200,
+    borderRadius: 100,
+    backgroundColor: 'rgba(52, 211, 153, 0.07)',
+  },
+  bgBlobBottom: {
+    position: 'absolute',
+    bottom: -80,
+    left: -60,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: 'rgba(34, 197, 94, 0.06)',
+  },
+
+  /* Top Server Badge */
   topBar: {
     alignItems: 'flex-end',
-    marginBottom: spacing.md,
+    marginBottom: 16,
   },
   apiConfigPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 2,
-    borderRadius: borderRadius.round,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    gap: 6,
-    maxWidth: 220,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    gap: 7,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
   },
   apiConfigText: {
-    fontSize: 11,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
   },
+
+  /* Hero & Leaf Badge */
   header: {
     alignItems: 'center',
-    marginBottom: spacing.xl,
+    marginBottom: 24,
   },
-  logoBadge: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    borderWidth: 1,
+  leafBadgeWrapper: {
+    position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.md,
+    marginBottom: 16,
+    width: 100,
+    height: 90,
+  },
+  logoBadge: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#E6F7EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(34, 197, 94, 0.2)',
+    shadowColor: '#16A34A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  floatingLeafLeft: {
+    position: 'absolute',
+    top: 6,
+    left: 2,
+    transform: [{ rotate: '-35deg' }],
+    opacity: 0.85,
+  },
+  floatingLeafRight: {
+    position: 'absolute',
+    top: 14,
+    right: 6,
+    transform: [{ rotate: '30deg' }],
+    opacity: 0.8,
   },
   title: {
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: '800',
-    letterSpacing: -0.3,
+    color: '#0F172A',
+    letterSpacing: -0.5,
+    textAlign: 'center',
   },
   subtitle: {
-    fontSize: 13,
+    fontSize: 14,
+    color: '#64748B',
     textAlign: 'center',
-    marginTop: spacing.xs,
-    lineHeight: 18,
-    paddingHorizontal: spacing.lg,
+    marginTop: 8,
+    lineHeight: 20,
+    fontWeight: '400',
   },
+
+  /* Error Banner */
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderRadius: borderRadius.md,
-    padding: spacing.md,
-    marginBottom: spacing.lg,
-    gap: spacing.sm,
+    borderColor: '#FCA5A5',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    gap: 8,
   },
   errorBannerText: {
     fontSize: 13,
+    color: '#DC2626',
     flex: 1,
     fontWeight: '500',
   },
-  form: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
+
+  /* Card */
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 28,
+    paddingHorizontal: 22,
+    paddingVertical: 26,
     borderWidth: 1,
+    borderColor: '#F1F5F9',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.05,
+    shadowRadius: 20,
+    elevation: 4,
   },
+
+  /* Demo Fill Pill Button */
   demoFillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    paddingVertical: spacing.sm + 2,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.sm,
-    marginBottom: spacing.lg,
+    backgroundColor: '#EBF8EE',
+    borderRadius: 26,
+    height: 48,
+    marginTop: 4,
+    marginBottom: 14,
     gap: 6,
   },
   demoFillText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#15803D',
   },
+
+  /* Submit Pill Button */
   submitBtn: {
-    marginTop: spacing.xs,
+    backgroundColor: '#22C55E',
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#16A34A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 3,
   },
+  submitBtnDisabled: {
+    opacity: 0.7,
+  },
+  submitBtnContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  submitBtnText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -0.2,
+  },
+
+  /* Footer */
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: spacing.xl,
+    marginTop: 24,
+    marginBottom: 8,
   },
   footerText: {
     fontSize: 14,
+    color: '#475569',
+    fontWeight: '500',
   },
   footerLink: {
     fontSize: 14,
     fontWeight: '700',
+    color: '#16A34A',
   },
+
+  /* Modal */
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: spacing.xl,
+    padding: 24,
   },
   modalCard: {
     width: '100%',
-    borderRadius: borderRadius.lg,
-    padding: spacing.xl,
-    borderWidth: 1,
+    maxWidth: 400,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.15,
+    shadowRadius: 24,
+    elevation: 8,
   },
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.xs,
+    gap: 10,
+    marginBottom: 8,
   },
   modalTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '700',
+    color: '#0F172A',
   },
   modalDesc: {
-    fontSize: 12,
-    lineHeight: 17,
-    marginBottom: spacing.md,
+    fontSize: 13,
+    color: '#64748B',
+    lineHeight: 18,
+    marginBottom: 16,
   },
   modalActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: spacing.md,
+    marginTop: 8,
+  },
+  modalBtnReset: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  modalBtnResetText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  modalBtnCancel: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
+    marginRight: 8,
+  },
+  modalBtnCancelText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  modalBtnSave: {
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    backgroundColor: '#16A34A',
+  },
+  modalBtnSaveText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

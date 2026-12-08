@@ -29,12 +29,14 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
     case 'AVAILABLE':
     case 'ACTIVE':
     case 'COMPLETED':
+    case 'CONFIRMED':
     case 'OPTIMAL':
       bg = isDark ? 'rgba(155, 234, 81, 0.12)' : '#DCFCE7';
       text = colors.primary;
       dot = colors.primary;
       break;
     case 'CHARGING':
+    case 'CHECKED_IN':
     case 'IN_PROGRESS':
       bg = isDark ? 'rgba(64, 169, 255, 0.12)' : '#DBEAFE';
       text = colors.info;

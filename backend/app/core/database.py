@@ -10,14 +10,22 @@ from app.core.config import settings
 
 
 # ── Engine ───────────────────────────────────────────────────────────────────
-engine = create_engine(
-    settings.DATABASE_URL,
-    echo=settings.DEBUG,
-    pool_pre_ping=True,
-    # For development: reasonable pool size
-    pool_size=5,
-    max_overflow=10,
-)
+if settings.DATABASE_URL.startswith("sqlite"):
+    engine = create_engine(
+        settings.DATABASE_URL,
+        echo=settings.DEBUG,
+        connect_args={"check_same_thread": False},
+        poolclass=NullPool,
+    )
+else:
+    engine = create_engine(
+        settings.DATABASE_URL,
+        echo=settings.DEBUG,
+        pool_pre_ping=True,
+        # For development: reasonable pool size
+        pool_size=5,
+        max_overflow=10,
+    )
 
 # ── Session factory ───────────────────────────────────────────────────────────
 SessionLocal = sessionmaker(

@@ -1,179 +1,106 @@
 /**
  * BaaS Customer Mobile — Five Bottom Navigation Tabs
- * Designed to feel like a high-end, native iOS automotive application:
- * - Clean, airy dock navigation surface with subtle micro-border.
- * - Minimal, elegant iconography with restrained active-state badge indicators.
- * - 5 persistent destinations: Home, Stations, Battery, Activity, Account.
- * AMOLED pure black (#000000) and clean light white (#FFFFFF).
+ * High-visibility, first-time-user-friendly navigation bar with crisp icons,
+ * strong label contrast, and clear active pill highlight.
  */
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Platform, View, StyleSheet } from 'react-native';
+import { Platform, View, Text, StyleSheet } from 'react-native';
 import { useTheme } from '../../src/context/ThemeContext';
 
 export default function TabsLayout() {
   const { colors, isDark } = useTheme();
 
+  const renderTab = (
+    label: string,
+    activeIcon: keyof typeof Ionicons.glyphMap,
+    inactiveIcon: keyof typeof Ionicons.glyphMap,
+    focused: boolean
+  ) => (
+    <View style={styles.tabItem}>
+      <View
+        style={[
+          styles.iconPill,
+          focused && {
+            backgroundColor: isDark ? 'rgba(155, 234, 81, 0.18)' : '#DCFCE7',
+          },
+        ]}
+      >
+        <Ionicons
+          name={focused ? activeIcon : inactiveIcon}
+          size={22}
+          color={focused ? (isDark ? '#9BEA51' : '#15803D') : isDark ? '#94A3B8' : '#475569'}
+        />
+      </View>
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.tabLabel,
+          {
+            color: focused ? (isDark ? '#9BEA51' : '#15803D') : isDark ? '#CBD5E1' : '#334155',
+            fontWeight: focused ? '800' : '600',
+          },
+        ]}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarShowLabel: false,
         tabBarStyle: {
-          backgroundColor: colors.tabBarBackground,
-          borderTopColor: colors.tabBarBorder,
-          borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 88 : 68,
-          paddingBottom: Platform.OS === 'ios' ? 26 : 8,
+          backgroundColor: isDark ? '#0F1411' : '#FFFFFF',
+          borderTopColor: isDark ? '#263029' : '#CBD5E1',
+          borderTopWidth: 1.5,
+          height: Platform.OS === 'ios' ? 90 : 74,
+          paddingBottom: Platform.OS === 'ios' ? 24 : 8,
           paddingTop: 8,
-          elevation: 0,
+          elevation: 12,
           shadowColor: '#000000',
-          shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: isDark ? 0.3 : 0.04,
-          shadowRadius: 8,
-        },
-        tabBarActiveTintColor: colors.tabBarActive,
-        tabBarInactiveTintColor: colors.tabBarInactive,
-        tabBarLabelStyle: {
-          fontSize: 10,
-          fontWeight: '700',
-          letterSpacing: 0.2,
-          marginTop: 2,
+          shadowOffset: { width: 0, height: -3 },
+          shadowOpacity: isDark ? 0.4 : 0.08,
+          shadowRadius: 10,
         },
       }}
     >
-      {/* 1. Home Tab */}
       <Tabs.Screen
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color, focused }) => (
-            <View
-              style={[
-                styles.iconContainer,
-                focused && [
-                  styles.iconContainerActive,
-                  {
-                    backgroundColor: isDark ? '#1A1A1A' : colors.primarySubtle,
-                  },
-                ],
-              ]}
-            >
-              <Ionicons
-                name={focused ? 'home' : 'home-outline'}
-                size={19}
-                color={focused ? colors.primary : (color as string)}
-              />
-            </View>
-          ),
+          tabBarIcon: ({ focused }) => renderTab('Home', 'home', 'home-outline', focused),
         }}
       />
-
-      {/* 2. Stations Tab */}
       <Tabs.Screen
         name="stations"
         options={{
           title: 'Stations',
-          tabBarIcon: ({ color, focused }) => (
-            <View
-              style={[
-                styles.iconContainer,
-                focused && [
-                  styles.iconContainerActive,
-                  {
-                    backgroundColor: isDark ? '#1A1A1A' : colors.primarySubtle,
-                  },
-                ],
-              ]}
-            >
-              <Ionicons
-                name={focused ? 'map' : 'map-outline'}
-                size={19}
-                color={focused ? colors.primary : (color as string)}
-              />
-            </View>
-          ),
+          tabBarIcon: ({ focused }) => renderTab('Stations', 'map', 'map-outline', focused),
         }}
       />
-
-      {/* 3. Battery Tab */}
       <Tabs.Screen
         name="battery"
         options={{
           title: 'Battery',
-          tabBarIcon: ({ color, focused }) => (
-            <View
-              style={[
-                styles.iconContainer,
-                focused && [
-                  styles.iconContainerActive,
-                  {
-                    backgroundColor: isDark ? '#1A1A1A' : colors.primarySubtle,
-                  },
-                ],
-              ]}
-            >
-              <Ionicons
-                name={focused ? 'flash' : 'flash-outline'}
-                size={19}
-                color={focused ? colors.primary : (color as string)}
-              />
-            </View>
-          ),
+          tabBarIcon: ({ focused }) => renderTab('Battery', 'flash', 'flash-outline', focused),
         }}
       />
-
-      {/* 4. Activity Tab */}
       <Tabs.Screen
         name="activity"
         options={{
           title: 'Activity',
-          tabBarIcon: ({ color, focused }) => (
-            <View
-              style={[
-                styles.iconContainer,
-                focused && [
-                  styles.iconContainerActive,
-                  {
-                    backgroundColor: isDark ? '#1A1A1A' : colors.primarySubtle,
-                  },
-                ],
-              ]}
-            >
-              <Ionicons
-                name={focused ? 'time' : 'time-outline'}
-                size={19}
-                color={focused ? colors.primary : (color as string)}
-              />
-            </View>
-          ),
+          tabBarIcon: ({ focused }) => renderTab('Activity', 'time', 'time-outline', focused),
         }}
       />
-
-      {/* 5. Account Tab */}
       <Tabs.Screen
         name="account"
         options={{
           title: 'Account',
-          tabBarIcon: ({ color, focused }) => (
-            <View
-              style={[
-                styles.iconContainer,
-                focused && [
-                  styles.iconContainerActive,
-                  {
-                    backgroundColor: isDark ? '#1A1A1A' : colors.primarySubtle,
-                  },
-                ],
-              ]}
-            >
-              <Ionicons
-                name={focused ? 'person' : 'person-outline'}
-                size={19}
-                color={focused ? colors.primary : (color as string)}
-              />
-            </View>
-          ),
+          tabBarIcon: ({ focused }) => renderTab('Account', 'person', 'person-outline', focused),
         }}
       />
     </Tabs>
@@ -181,14 +108,20 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  iconContainer: {
-    width: 38,
-    height: 30,
-    borderRadius: 15,
-    justifyContent: 'center',
+  tabItem: {
     alignItems: 'center',
+    justifyContent: 'center',
+    width: 68,
+    height: 56,
   },
-  iconContainerActive: {
-    borderRadius: 15,
+  iconPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 16,
+    marginBottom: 2,
+  },
+  tabLabel: {
+    fontSize: 11.5,
+    letterSpacing: -0.1,
   },
 });

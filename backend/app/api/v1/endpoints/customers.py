@@ -41,10 +41,10 @@ class ProfileOut(BaseModel):
 class VehicleCreate(BaseModel):
     make: str = Field(..., min_length=1, max_length=100)
     model: str = Field(..., min_length=1, max_length=100)
-    year: int = Field(..., ge=2000, le=2035)
+    year: int = Field(2024, ge=1990, le=2035)
     license_plate: str = Field(..., min_length=1, max_length=20)
-    battery_type: str = Field(..., description="e.g. LFP_48V_30AH")
-    battery_capacity_kwh: float = Field(..., gt=0)
+    battery_type: str = Field("LFP_48V_30AH", description="e.g. LFP_48V_30AH")
+    battery_capacity_kwh: float = Field(2.9, gt=0)
     is_primary: bool = False
 
 
@@ -227,12 +227,12 @@ def delete_vehicle(
     current_user: User = Depends(require_customer),
     db: Session = Depends(get_db),
 ):
-    """Delete an owned vehicle. Rejects if vehicle has active reservations."""
+    """Delete an owned vehicle. Safely cleans up associated past reservations."""
     v = db.query(Vehicle).filter(Vehicle.id == vehicle_id, Vehicle.owner_id == current_user.id).first()
     if not v:
         raise HTTPException(status_code=404, detail="Vehicle not found or does not belong to you")
 
-    # Check for active reservations
+    # Check for active reservations that are currently ongoing
     active_res = db.query(Reservation).filter(
         Reservation.vehicle_id == vehicle_id,
         Reservation.status.in_([ReservationStatus.PENDING, ReservationStatus.CONFIRMED, ReservationStatus.CHECKED_IN]),
@@ -242,6 +242,16 @@ def delete_vehicle(
             status_code=400,
             detail=f"Cannot delete vehicle with active reservation #{active_res.id}. Please cancel or complete it first.",
         )
+
+    # Detach or remove past / cancelled / expired reservations referencing this vehicle
+    # so foreign key NOT NULL constraint doesn't raise IntegrityError on deletion
+    from app.models.reservation import SwapHistory
+    past_reservations = db.query(Reservation).filter(Reservation.vehicle_id == vehicle_id).all()
+    for res in past_reservations:
+        db.query(SwapHistory).filter(SwapHistory.reservation_id == res.id).update(
+            {"reservation_id": None}, synchronize_session=False
+        )
+        db.delete(res)
 
     db.delete(v)
     db.commit()

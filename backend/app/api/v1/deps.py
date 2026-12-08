@@ -40,3 +40,12 @@ def require_customer(current_user: User = Depends(get_current_user)) -> User:
     if current_user.role != UserRole.CUSTOMER:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer access required")
     return current_user
+
+
+def require_operator(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role not in (UserRole.OPERATOR, UserRole.ADMIN):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Station operator or administrator access required",
+        )
+    return current_user

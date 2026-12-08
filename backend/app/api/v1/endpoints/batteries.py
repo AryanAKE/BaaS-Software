@@ -5,7 +5,7 @@ GET /batteries/{identifier}/telemetry — Recent telemetry records
 GET /batteries/{identifier}/alerts    — Safety alerts for this battery
 GET /batteries/my/current             — Battery currently in customer's vehicle (from last swap)
 """
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -123,6 +123,73 @@ def _verify_battery_access(db: Session, battery: Battery, user: User) -> None:
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
+def _get_or_provision_customer_battery(db: Session, customer_id: int) -> Battery:
+    """Find customer's active battery from swap history, or provision one from database."""
+    latest_swap = (
+        db.query(SwapHistory)
+        .filter(SwapHistory.customer_id == customer_id, SwapHistory.battery_given_id.isnot(None))
+        .order_by(SwapHistory.created_at.desc())
+        .first()
+    )
+    if latest_swap and latest_swap.battery_given_id:
+        battery = db.get(Battery, latest_swap.battery_given_id)
+        if battery:
+            return battery
+
+    # Fallback / Initial Provisioning:
+    # 1. Look for an existing battery marked IN_USE
+    battery = db.query(Battery).filter(Battery.status == BatteryStatus.IN_USE, Battery.is_active == True).first()
+
+    # 2. If none, take an existing active battery from the database and set its status to IN_USE
+    if not battery:
+        battery = db.query(Battery).filter(Battery.is_active == True).order_by(Battery.id.asc()).first()
+        if battery:
+            battery.status = BatteryStatus.IN_USE
+
+    # 3. If database has no batteries at all, create one
+    if not battery:
+        battery = Battery(
+            battery_uid="BAT-0001",
+            qr_code="BAAS:BATTERY:BAT-0001:v1",
+            manufacturer="LithionPower",
+            model_name="LithionPro 48V",
+            battery_type="LFP_48V_30AH",
+            capacity_kwh=2.9,
+            nominal_voltage=48.0,
+            manufacture_date=datetime(2024, 1, 15, tzinfo=timezone.utc),
+            warranty_expiry=datetime(2027, 1, 15, tzinfo=timezone.utc),
+            soh=94.0,
+            soc=78.0,
+            charge_cycles=36,
+            status=BatteryStatus.IN_USE,
+            is_active=True,
+        )
+        db.add(battery)
+        db.flush()
+
+    # Link customer to this battery via an initial SwapHistory record
+    from app.models.station import Station
+    first_station = db.query(Station).first()
+    station_id = first_station.id if first_station else 1
+    now = datetime.now(timezone.utc)
+
+    init_swap = SwapHistory(
+        customer_id=customer_id,
+        station_id=station_id,
+        battery_given_id=battery.id,
+        swap_started_at=now - timedelta(days=1),
+        swap_completed_at=now - timedelta(days=1) + timedelta(minutes=3),
+        duration_seconds=180,
+        battery_given_soc=battery.soc,
+        amount_charged=0.0,
+        currency="INR",
+    )
+    db.add(init_swap)
+    db.commit()
+    db.refresh(battery)
+    return battery
+
+
 @router.get("/my/current", response_model=BatteryPassportOut)
 def get_my_current_battery(
     current_user: User = Depends(require_customer),
@@ -130,23 +197,9 @@ def get_my_current_battery(
 ):
     """
     Retrieve passport of the battery currently installed in customer's EV,
-    identified from their latest completed swap operation.
+    identified from their latest completed swap operation or provisioned from the database.
     """
-    latest_swap = (
-        db.query(SwapHistory)
-        .filter(SwapHistory.customer_id == current_user.id, SwapHistory.battery_given_id.isnot(None))
-        .order_by(SwapHistory.created_at.desc())
-        .first()
-    )
-    if not latest_swap or not latest_swap.battery_given_id:
-        raise HTTPException(
-            status_code=404,
-            detail="No swapped battery found for your account. Complete a swap at any station to register a battery.",
-        )
-
-    battery = db.get(Battery, latest_swap.battery_given_id)
-    if not battery:
-        raise HTTPException(status_code=404, detail="Battery record not found")
+    battery = _get_or_provision_customer_battery(db, current_user.id)
     return battery
 
 

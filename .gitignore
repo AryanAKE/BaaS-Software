@@ -11,6 +11,11 @@ build/
 .mypy_cache/
 htmlcov/
 .coverage
+*.db
+*.sqlite
+*.sqlite3
+.simulator.pid
+rough
 
 # Alembic
 backend/alembic/versions/*.pyc

@@ -8,6 +8,7 @@ from app.models.battery import Battery, BatteryTelemetry, BatteryStatus
 from app.models.reservation import Reservation, SwapHistory, ReservationStatus
 from app.models.finance import SubscriptionPlan, UserSubscription, Transaction, BillingCycle, TransactionStatus, TransactionType
 from app.models.safety import SafetyAlert, ChargingSession, AlertSeverity, AlertType
+from app.models.service_request import ServiceRequest, DeliveryType, DeliveryStatus
 
 __all__ = [
     "User", "Vehicle", "RefreshToken", "UserRole",
@@ -17,4 +18,5 @@ __all__ = [
     "SubscriptionPlan", "UserSubscription", "Transaction",
     "BillingCycle", "TransactionStatus", "TransactionType",
     "SafetyAlert", "ChargingSession", "AlertSeverity", "AlertType",
+    "ServiceRequest", "DeliveryType", "DeliveryStatus",
 ]

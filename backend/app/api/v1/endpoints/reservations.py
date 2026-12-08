@@ -15,6 +15,7 @@ from sqlalchemy import func
 from pydantic import BaseModel, Field
 
 from app.core.database import get_db
+from app.core.websocket import emit_event
 from app.api.v1.deps import require_customer
 from app.models.user import User, Vehicle
 from app.models.station import Station, StationSlot, StationStatus, SlotStatus
@@ -265,6 +266,17 @@ def create_reservation(
     db.add(reservation)
     db.commit()
     db.refresh(reservation)
+
+    emit_event(
+        event_type="reservation.created",
+        data={
+            "reservation_id": reservation.id,
+            "station_id": reservation.station_id,
+            "customer_id": current_user.id,
+            "customer_name": current_user.full_name,
+        },
+        channel=f"station:{reservation.station_id}",
+    )
 
     return _reservation_to_out(reservation)
 

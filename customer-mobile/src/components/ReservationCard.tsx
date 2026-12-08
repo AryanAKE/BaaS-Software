@@ -1,12 +1,14 @@
 /**
  * BaaS Customer Mobile — Reservation Item Card Component
- * Displays booking details with cancellation action for active/pending reservations.
+ * Styled in the premium Organic EV aesthetic:
+ * - 22px curved elevated cards
+ * - Crisp borders and botanical green badges
+ * - Subtle status details & soft destructive action pill
  */
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
-import { borderRadius, spacing } from '../constants/theme';
 import { StatusBadge } from './StatusBadge';
 import { Reservation } from '../types/api';
 
@@ -23,7 +25,7 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
   isCancelling = false,
   cancelling = false,
 }) => {
-  const { colors } = useTheme();
+  const { isDark } = useTheme();
   const activeCancelling = isCancelling || cancelling;
 
   const isCancellable =
@@ -60,32 +62,37 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
   };
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    <View style={[styles.card, isDark && styles.cardDark]}>
       <View style={styles.topRow}>
-        <View style={styles.titleArea}>
-          <Text style={[styles.stationTitle, { color: colors.text }]}>
-            {reservation.station_name || `Station #${reservation.station_id}`}
-          </Text>
-          <Text style={[styles.vehicleSub, { color: colors.textSecondary }]}>
-            {reservation.vehicle_make ? `${reservation.vehicle_make} ${reservation.vehicle_model || ''}` : 'EV'} • {reservation.vehicle_license_plate || ''}
-          </Text>
+        <View style={styles.iconAndTitle}>
+          <View style={styles.stationIconCircle}>
+            <Ionicons name="location" size={17} color="#16A34A" />
+          </View>
+          <View style={styles.titleArea}>
+            <Text style={[styles.stationTitle, isDark && styles.textWhite]}>
+              {reservation.station_name || `Station #${reservation.station_id}`}
+            </Text>
+            <Text style={[styles.vehicleSub, isDark && styles.textMuted]}>
+              {reservation.vehicle_make ? `${reservation.vehicle_make} ${reservation.vehicle_model || ''}` : 'EV'} • {reservation.vehicle_license_plate || ''}
+            </Text>
+          </View>
         </View>
         <StatusBadge status={reservation.status} size="sm" />
       </View>
 
-      <View style={[styles.divider, { backgroundColor: colors.borderSubtle }]} />
+      <View style={[styles.divider, isDark && styles.dividerDark]} />
 
       <View style={styles.detailsRow}>
         <View>
-          <Text style={[styles.label, { color: colors.textMuted }]}>SCHEDULED SLOT</Text>
-          <Text style={[styles.val, { color: colors.text }]}>
+          <Text style={[styles.label, isDark && styles.textMuted]}>SCHEDULED SLOT</Text>
+          <Text style={[styles.val, isDark && styles.textWhite]}>
             {formatDateTime(reservation.scheduled_time)}
           </Text>
         </View>
 
         <View style={{ alignItems: 'flex-end' }}>
-          <Text style={[styles.label, { color: colors.textMuted }]}>AMOUNT</Text>
-          <Text style={[styles.val, { color: colors.primary }]}>
+          <Text style={[styles.label, isDark && styles.textMuted]}>SLOT FEE</Text>
+          <Text style={styles.valGreen}>
             ₹{reservation.price_amount.toFixed(0)}
           </Text>
         </View>
@@ -94,13 +101,13 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
       {isCancellable && onCancel && (
         <View style={styles.cancelActionRow}>
           <TouchableOpacity
-            style={[styles.cancelBtn, { borderColor: colors.border }]}
+            style={styles.cancelBtn}
             onPress={handleCancelPress}
             disabled={activeCancelling}
             activeOpacity={0.7}
           >
-            <Ionicons name="close-circle-outline" size={14} color={colors.danger} />
-            <Text style={[styles.cancelBtnText, { color: colors.danger }]}>
+            <Ionicons name="close-circle-outline" size={14} color="#EF4444" />
+            <Text style={styles.cancelBtnText}>
               {activeCancelling ? 'Cancelling...' : 'Cancel Booking'}
             </Text>
           </TouchableOpacity>
@@ -112,31 +119,64 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 16,
     borderWidth: 1,
-    marginBottom: spacing.sm + 2,
+    borderColor: '#EDF5EF',
+    marginBottom: 12,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  cardDark: {
+    backgroundColor: '#121212',
+    borderColor: '#1E293B',
+    shadowOpacity: 0.2,
   },
   topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+  },
+  iconAndTitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 10,
+    gap: 10,
+  },
+  stationIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#EBF8EE',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   titleArea: {
     flex: 1,
-    marginRight: spacing.sm,
   },
   stationTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.2,
   },
   vehicleSub: {
     fontSize: 12,
+    color: '#64748B',
     marginTop: 2,
   },
   divider: {
     height: 1,
-    marginVertical: spacing.sm,
+    backgroundColor: '#F1F5F9',
+    marginVertical: 12,
+  },
+  dividerDark: {
+    backgroundColor: '#1E293B',
   },
   detailsRow: {
     flexDirection: 'row',
@@ -144,30 +184,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   label: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
+    color: '#64748B',
     letterSpacing: 0.4,
-    marginBottom: 2,
+    marginBottom: 3,
   },
   val: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
+    color: '#0F172A',
+  },
+  valGreen: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#16A34A',
   },
   cancelActionRow: {
-    marginTop: spacing.sm + 2,
+    marginTop: 12,
     alignItems: 'flex-end',
   },
   cancelBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     paddingVertical: 6,
     paddingHorizontal: 12,
-    borderRadius: borderRadius.round,
+    borderRadius: 16,
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
+    borderColor: '#FEE2E2',
   },
   cancelBtnText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
+    color: '#EF4444',
+  },
+  textWhite: {
+    color: '#FFFFFF',
+  },
+  textMuted: {
+    color: '#94A3B8',
   },
 });

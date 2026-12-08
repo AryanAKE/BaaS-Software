@@ -155,6 +155,8 @@ export interface Station {
   charging_batteries: number;
   active_reservations: number;
   available_capacity: number;
+  operator_name?: string | null;
+  operator_email?: string | null;
   updated_at: string;
 }
 
@@ -177,6 +179,7 @@ export interface StationAvailability {
 export type ReservationStatus =
   | 'PENDING'
   | 'CONFIRMED'
+  | 'CHECKED_IN'
   | 'IN_PROGRESS'
   | 'COMPLETED'
   | 'CANCELLED'
@@ -261,4 +264,37 @@ export interface Transaction {
   gateway_reference: string | null;
   failure_reason: string | null;
   created_at: string;
+}
+
+export type DeliveryType = 'BREAKDOWN' | 'DISASTER_EMERGENCY';
+export type DeliveryStatus = 'PENDING' | 'DISPATCHED' | 'DELIVERED' | 'CANCELLED';
+
+export interface ServiceRequest {
+  id: number;
+  customer_id: number;
+  vehicle_id: number | null;
+  vehicle_label: string | null;
+  station_id: number | null;
+  station_name: string | null;
+  request_type: DeliveryType;
+  status: DeliveryStatus;
+  location_address: string;
+  latitude: number | null;
+  longitude: number | null;
+  contact_phone: string | null;
+  notes: string | null;
+  estimated_eta_minutes: number;
+  fee_inr: number;
+  created_at: string;
+}
+
+export interface CreateServiceRequestPayload {
+  vehicle_id?: number;
+  station_id?: number;
+  request_type: DeliveryType;
+  location_address: string;
+  latitude?: number;
+  longitude?: number;
+  contact_phone?: string;
+  notes?: string;
 }
