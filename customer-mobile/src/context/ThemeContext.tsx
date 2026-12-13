@@ -22,17 +22,17 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const systemColorScheme = useColorScheme();
-  const [themeMode, setThemeModeState] = useState<ThemeMode>('dark'); // Default to AMOLED Dark as requested
+  const [themeMode, setThemeModeState] = useState<ThemeMode>('light');
 
   useEffect(() => {
     async function loadSavedTheme() {
       try {
         const saved = await SecureStore.getItemAsync(THEME_STORAGE_KEY);
-        if (saved === 'light' || saved === 'dark' || saved === 'system') {
-          setThemeModeState(saved);
+        if (saved === 'light') {
+          setThemeModeState('light');
         }
       } catch {
-        // Fallback to dark
+        // Fallback to light
       }
     }
     loadSavedTheme();

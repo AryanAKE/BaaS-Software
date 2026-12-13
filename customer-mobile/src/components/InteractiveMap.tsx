@@ -21,6 +21,8 @@ interface InteractiveMapProps {
   activeStationId: number | null;
   userLocation: { latitude: number; longitude: number };
   onSelectStation: (station: Station) => void;
+  onCenterUserLocation?: () => void;
+  onInteractionChange?: (interacting: boolean) => void;
   width: number;
   height?: number;
 }
@@ -41,59 +43,165 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   activeStationId,
   userLocation,
   onSelectStation,
+  onCenterUserLocation,
+  onInteractionChange,
   width,
   height = 350,
 }) => {
   const mapWidth = Math.max(280, width);
   const [zoom, setZoom] = useState<number>(12);
   const [center, setCenter] = useState<{ latitude: number; longitude: number }>({
-    latitude: userLocation.latitude || 26.665,
-    longitude: userLocation.longitude || 92.775,
+    latitude: userLocation.latitude || 26.6528,
+    longitude: userLocation.longitude || 92.7926,
   });
   const [panDelta, setPanDelta] = useState<{ dx: number; dy: number }>({
     dx: 0,
     dy: 0,
   });
+  const [pinchScale, setPinchScale] = useState<number>(1);
   const [tileMode, setTileMode] = useState<'STREET' | 'VOYAGER'>('STREET');
 
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const centerRef = useRef(center);
+  centerRef.current = center;
+  const interactionCbRef = useRef(onInteractionChange);
+  interactionCbRef.current = onInteractionChange;
+
+  const stationIdsKey = useMemo(
+    () => stations.map((s) => s.id).join(','),
+    [stations]
+  );
+
+  // Focus map on active station when selection changes
   useEffect(() => {
-    const active = stations.find((s) => s.id === activeStationId) || stations[0];
+    const active = stations.find((s) => s.id === activeStationId);
     if (active) {
       setCenter({ latitude: active.latitude, longitude: active.longitude });
       setPanDelta({ dx: 0, dy: 0 });
     }
   }, [activeStationId]);
 
-  const panRef = useRef({ dx: 0, dy: 0 });
-  panRef.current = panDelta;
+  // Auto-fit map center & zoom when search/filter results change
+  useEffect(() => {
+    if (stations.length === 0) {
+      setCenter({
+        latitude: userLocation.latitude || 26.6528,
+        longitude: userLocation.longitude || 92.7926,
+      });
+      setZoom(12);
+      setPanDelta({ dx: 0, dy: 0 });
+      return;
+    }
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          Math.abs(gesture.dx) > 4 || Math.abs(gesture.dy) > 4,
-        onPanResponderMove: (_, gesture) => {
-          setPanDelta({ dx: gesture.dx, dy: gesture.dy });
-        },
-        onPanResponderRelease: (_, gesture) => {
-          const curWorld = latLonToWorldPixel(center.latitude, center.longitude, zoom);
-          const nextWorldX = curWorld.x - gesture.dx;
-          const nextWorldY = curWorld.y - gesture.dy;
-          const scale = Math.pow(2, zoom) * TILE_SIZE;
-          const newLon = (nextWorldX / scale) * 360 - 180;
-          const n = Math.PI - (2 * Math.PI * nextWorldY) / scale;
-          const newLat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    if (stations.length === 1) {
+      setCenter({ latitude: stations[0].latitude, longitude: stations[0].longitude });
+      setZoom(13);
+      setPanDelta({ dx: 0, dy: 0 });
+      return;
+    }
 
-          setCenter({
-            latitude: Math.max(-85, Math.min(85, newLat)),
-            longitude: Math.max(-180, Math.min(180, newLon)),
-          });
+    let minLat = stations[0].latitude;
+    let maxLat = stations[0].latitude;
+    let minLon = stations[0].longitude;
+    let maxLon = stations[0].longitude;
+    stations.forEach((s) => {
+      if (s.latitude < minLat) minLat = s.latitude;
+      if (s.latitude > maxLat) maxLat = s.latitude;
+      if (s.longitude < minLon) minLon = s.longitude;
+      if (s.longitude > maxLon) maxLon = s.longitude;
+    });
+    const span = Math.max(maxLat - minLat, maxLon - minLon);
+    const nextZoom = span > 0.25 ? 11 : span > 0.1 ? 12 : span > 0.04 ? 13 : 14;
+    setCenter({
+      latitude: (minLat + maxLat) / 2,
+      longitude: (minLon + maxLon) / 2,
+    });
+    setZoom(nextZoom);
+    setPanDelta({ dx: 0, dy: 0 });
+  }, [stationIdsKey]);
+
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartZoomRef = useRef<number>(zoom);
+  const pinchScaleRef = useRef<number>(1);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: (evt) => evt.nativeEvent.touches.length >= 2,
+      onStartShouldSetPanResponderCapture: (evt) => evt.nativeEvent.touches.length >= 2,
+      onMoveShouldSetPanResponder: (evt, gesture) =>
+        evt.nativeEvent.touches.length >= 2 ||
+        Math.abs(gesture.dx) > 4 ||
+        Math.abs(gesture.dy) > 4,
+      onMoveShouldSetPanResponderCapture: (evt) => evt.nativeEvent.touches.length >= 2,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        interactionCbRef.current?.(true);
+      },
+      onPanResponderMove: (evt, gesture) => {
+        const touches = evt.nativeEvent.touches;
+        if (touches.length >= 2) {
+          const dx = touches[0].pageX - touches[1].pageX;
+          const dy = touches[0].pageY - touches[1].pageY;
+          const dist = Math.hypot(dx, dy);
+          if (pinchStartDistRef.current === null) {
+            pinchStartDistRef.current = dist;
+            pinchStartZoomRef.current = zoomRef.current;
+          } else if (pinchStartDistRef.current > 0) {
+            const ratio = Math.max(0.4, Math.min(3.0, dist / pinchStartDistRef.current));
+            pinchScaleRef.current = ratio;
+            setPinchScale(ratio);
+          }
+          return;
+        }
+        pinchStartDistRef.current = null;
+        if (pinchScaleRef.current !== 1) {
+          pinchScaleRef.current = 1;
+          setPinchScale(1);
+        }
+        setPanDelta({ dx: gesture.dx, dy: gesture.dy });
+      },
+      onPanResponderRelease: (_, gesture) => {
+        interactionCbRef.current?.(false);
+        if (pinchStartDistRef.current !== null) {
+          const ratio = pinchScaleRef.current;
+          const deltaZoom = Math.round(Math.log2(ratio));
+          const nextZ = Math.max(9, Math.min(16, pinchStartZoomRef.current + deltaZoom));
+          pinchStartDistRef.current = null;
+          pinchScaleRef.current = 1;
+          setPinchScale(1);
+          setZoom(nextZ);
+          return;
+        }
+        if (Math.abs(gesture.dx) < 2 && Math.abs(gesture.dy) < 2) {
           setPanDelta({ dx: 0, dy: 0 });
-        },
-      }),
-    [center, zoom]
-  );
+          return;
+        }
+        const curZoom = zoomRef.current;
+        const curCenter = centerRef.current;
+        const curWorld = latLonToWorldPixel(curCenter.latitude, curCenter.longitude, curZoom);
+        const nextWorldX = curWorld.x - gesture.dx;
+        const nextWorldY = curWorld.y - gesture.dy;
+        const scale = Math.pow(2, curZoom) * TILE_SIZE;
+        const newLon = (nextWorldX / scale) * 360 - 180;
+        const n = Math.PI - (2 * Math.PI * nextWorldY) / scale;
+        const newLat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+
+        setCenter({
+          latitude: Math.max(-85, Math.min(85, newLat)),
+          longitude: Math.max(-180, Math.min(180, newLon)),
+        });
+        setPanDelta({ dx: 0, dy: 0 });
+      },
+      onPanResponderTerminate: () => {
+        interactionCbRef.current?.(false);
+        pinchStartDistRef.current = null;
+        pinchScaleRef.current = 1;
+        setPinchScale(1);
+        setPanDelta({ dx: 0, dy: 0 });
+      },
+    })
+  ).current;
 
   const centerWorld = latLonToWorldPixel(center.latitude, center.longitude, zoom);
   const viewTopLeftX = centerWorld.x - mapWidth / 2 - panDelta.dx;
@@ -152,15 +260,14 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     };
   }, [userPt.x, userPt.y, activePt?.x, activePt?.y]);
 
-  const handleRecenter = () => {
-    const target = stations.find((s) => s.id === activeStationId) || stations[0];
-    if (target) {
-      setCenter({ latitude: target.latitude, longitude: target.longitude });
-    } else {
-      setCenter({ latitude: 26.665, longitude: 92.775 });
-    }
+  const handleCenterOnUser = () => {
+    setCenter({
+      latitude: userLocation.latitude || 26.6528,
+      longitude: userLocation.longitude || 92.7926,
+    });
     setPanDelta({ dx: 0, dy: 0 });
-    setZoom(12);
+    setZoom(13);
+    onCenterUserLocation?.();
   };
 
   return (
@@ -179,7 +286,13 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       </View>
 
       {/* Live Esri Street / CartoDB Voyager Free Slippy Map Tiles */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          pinchScale !== 1 && { transform: [{ scale: pinchScale }] },
+        ]}
+        pointerEvents="none"
+      >
         {tiles.map((t) => (
           <Image
             key={t.key}
@@ -294,24 +407,24 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       <View style={styles.controlsCol}>
         <TouchableOpacity
           style={styles.ctrlBtn}
-          onPress={() => setZoom((z) => Math.min(15, z + 1))}
+          onPress={() => setZoom((z) => Math.min(16, z + 1))}
           activeOpacity={0.8}
         >
           <Ionicons name="add" size={18} color="#0F172A" />
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.ctrlBtn}
-          onPress={() => setZoom((z) => Math.max(10, z - 1))}
+          onPress={() => setZoom((z) => Math.max(9, z - 1))}
           activeOpacity={0.8}
         >
           <Ionicons name="remove" size={18} color="#0F172A" />
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.ctrlBtn}
-          onPress={handleRecenter}
+          onPress={handleCenterOnUser}
           activeOpacity={0.8}
         >
-          <Ionicons name="locate" size={17} color="#16A34A" />
+          <Ionicons name="locate" size={18} color="#16A34A" />
         </TouchableOpacity>
       </View>
 

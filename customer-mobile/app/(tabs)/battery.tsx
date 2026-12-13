@@ -22,13 +22,14 @@ import { batteryApi, reservationApi } from '../../src/services/api';
 import { useBatteryWebSocket } from '../../src/services/websocket';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { EmptyState } from '../../src/components/EmptyState';
+import { AnimatedGaugeBar, useSmoothNumber } from '../../src/components/AnimatedTelemetry';
 
 export default function BatteryScreen() {
   const [activeSegment, setActiveSegment] = useState<'TELEMETRY' | 'PASSPORT' | 'HISTORY' | 'ALERTS'>('TELEMETRY');
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
 
   const {
     data: battery,
-    isRefetching: batteryRefetching,
     refetch: refetchBattery,
   } = useQuery({
     queryKey: ['myCurrentBatteryDetailed'],
@@ -85,20 +86,35 @@ export default function BatteryScreen() {
     );
   }, [liveAlerts, restAlerts]);
 
-  const activeSoc = liveTelemetry?.soc ?? battery?.soc ?? 78.0;
-  const activeSoh = liveTelemetry?.soh ?? battery?.soh ?? 94.0;
-  const activeVoltage = liveTelemetry?.voltage ?? battery?.nominal_voltage ?? 48.0;
-  const activeCurrent = liveTelemetry?.current ?? -8.2;
-  const activeTemp = liveTelemetry?.temperature ?? 29.5;
-  const isCharging = liveTelemetry?.is_charging ?? battery?.status === 'CHARGING';
-  const estRangeKm = Math.round((activeSoc / 100) * 90);
+  const rawSoc = liveTelemetry?.soc ?? battery?.soc ?? null;
+  const rawSoh = liveTelemetry?.soh ?? battery?.soh ?? null;
+  const rawVoltage = liveTelemetry?.voltage ?? battery?.nominal_voltage ?? null;
+  const rawCurrent = liveTelemetry?.current ?? null;
+  const rawTemp = liveTelemetry?.temperature ?? null;
+  const rawCycles = battery?.charge_cycles ?? null;
 
-  const onRefreshAll = () => {
-    refetchBattery();
-    refetchTelemetry();
-    refetchAlerts();
-    refetchHistory();
-    if (!isWsConnected) reconnectWs();
+  const smoothSoc = useSmoothNumber(rawSoc);
+  const smoothSoh = useSmoothNumber(rawSoh);
+  const smoothVoltage = useSmoothNumber(rawVoltage);
+  const smoothTemp = useSmoothNumber(rawTemp);
+  const smoothCycles = useSmoothNumber(rawCycles);
+
+  const isCharging = liveTelemetry?.is_charging ?? battery?.status === 'CHARGING';
+  const estRangeKm = smoothSoc !== null ? Math.round((smoothSoc / 100) * 90) : null;
+
+  const onRefreshAll = async () => {
+    setIsManualRefreshing(true);
+    try {
+      await Promise.allSettled([
+        refetchBattery(),
+        refetchTelemetry(),
+        refetchAlerts(),
+        refetchHistory(),
+      ]);
+      if (!isWsConnected) reconnectWs();
+    } finally {
+      setIsManualRefreshing(false);
+    }
   };
 
   return (
@@ -107,7 +123,7 @@ export default function BatteryScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={batteryRefetching} onRefresh={onRefreshAll} tintColor="#16A34A" colors={['#16A34A']} />
+          <RefreshControl refreshing={isManualRefreshing} onRefresh={onRefreshAll} tintColor="#16A34A" colors={['#16A34A']} />
         }
       >
         {/* ── 1. Clean Executive Header ── */}
@@ -137,58 +153,67 @@ export default function BatteryScreen() {
             <View>
               <Text style={styles.heroLabel}>STATE OF CHARGE</Text>
               <View style={styles.socLine}>
-                <Text style={styles.socNumber}>{activeSoc.toFixed(0)}</Text>
+                <Text style={styles.socNumber}>
+                  {smoothSoc !== null ? smoothSoc.toFixed(0) : '--'}
+                </Text>
                 <Text style={styles.socPercent}>%</Text>
               </View>
             </View>
             <StatusBadge status={battery?.status || (isCharging ? 'CHARGING' : 'IN_USE')} />
           </View>
 
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${Math.min(100, Math.max(6, activeSoc))}%` },
-              ]}
-            />
-          </View>
+          <AnimatedGaugeBar
+            percent={smoothSoc ?? 0}
+            fillColor="#16A34A"
+            trackStyle={styles.progressTrack}
+            fillStyle={styles.progressFill}
+            minPercent={6}
+          />
 
           <View style={styles.heroFooter}>
             <Text style={styles.heroFooterText}>
-              Est. Range: <Text style={styles.heroFooterBold}>{estRangeKm} km</Text>
+              Est. Range: <Text style={styles.heroFooterBold}>{estRangeKm !== null ? `${estRangeKm} km` : '--'}</Text>
             </Text>
             <Text style={styles.heroFooterText}>
-              Capacity: <Text style={styles.heroFooterBold}>{(battery?.capacity_kwh ?? 2.9).toFixed(1)} kWh</Text>
+              Capacity: <Text style={styles.heroFooterBold}>{battery?.capacity_kwh !== undefined ? `${battery.capacity_kwh.toFixed(1)} kWh` : '--'}</Text>
             </Text>
           </View>
         </View>
 
-        {/* ── 3. Clean 2x2 BMS Telemetry Grid ── */}
+        {/* ── 3. Clean 2x2 BMS Telemetry Grid (Voltage, Temp, SOH, Charge Cycles) ── */}
         <View style={styles.gridRow}>
           <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>HEALTH (SOH)</Text>
-            <Text style={styles.metricVal}>{activeSoh.toFixed(1)}%</Text>
-            <Text style={styles.metricNote}>Optimal grade</Text>
+            <Text style={styles.metricLabel}>VOLTAGE</Text>
+            <Text style={styles.metricVal}>
+              {smoothVoltage !== null ? `${smoothVoltage.toFixed(1)} V` : '--'}
+            </Text>
+            <Text style={styles.metricNote}>
+              {battery?.nominal_voltage !== undefined ? `${battery.nominal_voltage.toFixed(0)}V nominal` : 'Nominal --'}
+            </Text>
           </View>
           <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>VOLTAGE</Text>
-            <Text style={styles.metricVal}>{activeVoltage.toFixed(1)} V</Text>
-            <Text style={styles.metricNote}>{(battery?.nominal_voltage ?? 48).toFixed(0)}V nominal</Text>
+            <Text style={styles.metricLabel}>TEMPERATURE</Text>
+            <Text style={[styles.metricVal, smoothTemp !== null && smoothTemp >= 45 && { color: '#DC2626' }]}>
+              {smoothTemp !== null ? `${smoothTemp.toFixed(1)}°C` : '--'}
+            </Text>
+            <Text style={styles.metricNote}>Safe 20–45°C</Text>
           </View>
         </View>
 
         <View style={[styles.gridRow, { marginBottom: 18 }]}>
           <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>TEMPERATURE</Text>
-            <Text style={[styles.metricVal, activeTemp >= 45 && { color: '#DC2626' }]}>
-              {activeTemp.toFixed(1)}°C
+            <Text style={styles.metricLabel}>BATTERY HEALTH (SOH)</Text>
+            <Text style={styles.metricVal}>
+              {smoothSoh !== null ? `${smoothSoh.toFixed(1)}%` : '--'}
             </Text>
-            <Text style={styles.metricNote}>Safe 20–45°C</Text>
+            <Text style={styles.metricNote}>Optimal grade</Text>
           </View>
           <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>CURRENT</Text>
-            <Text style={styles.metricVal}>{activeCurrent.toFixed(1)} A</Text>
-            <Text style={styles.metricNote}>{activeCurrent < 0 ? 'Discharging' : 'Charging'}</Text>
+            <Text style={styles.metricLabel}>CHARGE CYCLES</Text>
+            <Text style={styles.metricVal}>
+              {smoothCycles !== null ? `${Math.round(smoothCycles)}` : '--'}
+            </Text>
+            <Text style={styles.metricNote}>Lifetime cycles</Text>
           </View>
         </View>
 
@@ -256,13 +281,14 @@ export default function BatteryScreen() {
               <Ionicons name="shield-checkmark" size={17} color="#16A34A" />
             </View>
             {[
-              ['Battery UID', battery?.battery_uid || 'BAT-0001'],
-              ['Manufacturer', battery?.manufacturer || 'LithionPower'],
-              ['Model', battery?.model_name || 'LithionPro 48V'],
-              ['Chemistry', battery?.battery_type || 'LFP_48V_30AH'],
-              ['Capacity', `${(battery?.capacity_kwh ?? 2.9).toFixed(2)} kWh`],
-              ['Nominal Voltage', `${(battery?.nominal_voltage ?? 48).toFixed(1)} V`],
-              ['Charge Cycles', `${battery?.charge_cycles ?? 36} cycles`],
+              ['Battery UID', battery?.battery_uid || '--'],
+              ['Manufacturer', battery?.manufacturer || '--'],
+              ['Model', battery?.model_name || '--'],
+              ['Chemistry', battery?.battery_type || '--'],
+              ['Capacity', battery?.capacity_kwh !== undefined ? `${battery.capacity_kwh.toFixed(2)} kWh` : '--'],
+              ['Nominal Voltage', battery?.nominal_voltage !== undefined ? `${battery.nominal_voltage.toFixed(1)} V` : '--'],
+              ['Current Draw', rawCurrent !== null ? `${rawCurrent.toFixed(1)} A` : '--'],
+              ['Charge Cycles', rawCycles !== null ? `${rawCycles} cycles` : '--'],
             ].map(([label, val], idx) => (
               <View key={label} style={[styles.specRow, idx > 0 && styles.dataRowBorder]}>
                 <Text style={styles.specLabel}>{label}</Text>
@@ -340,7 +366,7 @@ export default function BatteryScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F6F8F7' },
-  scrollContent: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 30 },
+  scrollContent: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 112 },
 
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   pageTitle: { fontSize: 26, fontWeight: '900', color: '#0F172A', letterSpacing: -0.5 },

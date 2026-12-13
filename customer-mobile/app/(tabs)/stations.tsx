@@ -39,6 +39,11 @@ import {
   STATION_THUMBNAIL,
 } from '../../src/components/StationProfileSheet';
 import { Station, Vehicle } from '../../src/types/api';
+import {
+  calculateDistanceKm,
+  sortStationsByDistance,
+  useUserLocation,
+} from '../../src/utils/location';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -63,32 +68,19 @@ const PALETTE = {
   dangerBorder: '#FECACA',
 };
 
-function calculateDistanceKm(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number
-): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  return Math.round(R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) * 10) / 10;
-}
-
 export default function StationsScreen() {
   const queryClient = useQueryClient();
 
   const [viewMode, setViewMode] = useState<'MAP' | 'LIST'>('MAP');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCity, setSelectedCity] = useState<string>('All');
   const [readyOnly, setReadyOnly] = useState<boolean>(false);
   const [activeStationId, setActiveStationId] = useState<number | null>(null);
+  const [mapInteracting, setMapInteracting] = useState(false);
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+
+  const { userLocation, locationMode, detectUserLocation } = useUserLocation();
 
   // Reservation modal & station profile state
   const [profileStation, setProfileStation] = useState<Station | null>(null);
@@ -103,7 +95,6 @@ export default function StationsScreen() {
   const {
     data: stations = [],
     isLoading,
-    isRefetching,
     isError,
     refetch,
   } = useQuery<Station[]>({
@@ -113,6 +104,15 @@ export default function StationsScreen() {
     refetchInterval: 15000,
     retry: 2,
   });
+
+  const handleManualRefresh = async () => {
+    setIsManualRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setIsManualRefreshing(false);
+    }
+  };
 
   const { data: vehicles = [] } = useQuery<Vehicle[]>({
     queryKey: ['myVehicles'],
@@ -125,9 +125,6 @@ export default function StationsScreen() {
     [vehicles]
   );
 
-  // Tezpur central reference point in Sonitpur District
-  const userLocation = { latitude: 26.6528, longitude: 92.7926 };
-
   const cities = useMemo(() => {
     const set = new Set<string>();
     stations.forEach((s) => s.city && set.add(s.city));
@@ -136,37 +133,38 @@ export default function StationsScreen() {
 
   const filteredStations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return stations
-      .filter((s) => {
+    const wantsNearest =
+      q === 'nearest' ||
+      q === 'nearest station' ||
+      q === 'stations near me' ||
+      q === 'near me' ||
+      q === 'closest' ||
+      q === 'near';
+    const wantsReady = q === 'ready' || q === 'available' || q === 'ready now' || q === 'open now';
+    const kmMatch = q.match(/(?:within|under|<|<=)?\s*(\d+(?:\.\d+)?)\s*km/);
+    const maxKm = kmMatch ? parseFloat(kmMatch[1]) : null;
+
+    return sortStationsByDistance(stations, userLocation)
+      .filter(({ station: s, distanceKm: dist }) => {
         const matchCity =
           selectedCity === 'All' ||
           s.city.toLowerCase() === selectedCity.toLowerCase();
         const matchReady =
-          !readyOnly || (s.status === 'ACTIVE' && s.available_batteries > 0);
+          (!readyOnly && !wantsReady) || (s.status === 'ACTIVE' && s.available_batteries > 0);
+        const matchRadius = maxKm === null || dist <= maxKm;
         const matchSearch =
           !q ||
+          wantsNearest ||
+          wantsReady ||
+          maxKm !== null ||
           s.name.toLowerCase().includes(q) ||
           s.address.toLowerCase().includes(q) ||
           s.city.toLowerCase().includes(q) ||
           (s.operator_name && s.operator_name.toLowerCase().includes(q));
-        return matchCity && matchReady && matchSearch;
+        return matchCity && matchReady && matchRadius && matchSearch;
       })
-      .sort((a, b) => {
-        const da = calculateDistanceKm(
-          userLocation.latitude,
-          userLocation.longitude,
-          a.latitude,
-          a.longitude
-        );
-        const db = calculateDistanceKm(
-          userLocation.latitude,
-          userLocation.longitude,
-          b.latitude,
-          b.longitude
-        );
-        return da - db;
-      });
-  }, [stations, selectedCity, readyOnly, searchQuery]);
+      .map(({ station }) => station);
+  }, [stations, selectedCity, readyOnly, searchQuery, userLocation.latitude, userLocation.longitude]);
 
   useEffect(() => {
     if (
@@ -408,7 +406,7 @@ export default function StationsScreen() {
           <View>
             <Text style={styles.screenTitle}>Stations</Text>
             <Text style={styles.screenSub}>
-              {filteredStations.length} EV hubs in Sonitpur, Assam
+              {filteredStations.length} hubs • {locationMode === 'gps' ? 'Live GPS' : 'Sonitpur'} • Nearest first
             </Text>
           </View>
 
@@ -460,36 +458,95 @@ export default function StationsScreen() {
           </View>
         </View>
 
-        {/* Search Input */}
-        <View style={styles.searchBar}>
+        {/* Interactive Search Input */}
+        <View
+          style={[
+            styles.searchBar,
+            searchFocused && { borderColor: PALETTE.primary, backgroundColor: '#FFFFFF' },
+          ]}
+        >
           <Ionicons
             name="search-outline"
             size={18}
-            color={PALETTE.textMuted}
+            color={searchFocused ? PALETTE.primary : PALETTE.textMuted}
             style={{ marginRight: 8 }}
           />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search by hub name, town, or operator..."
+            placeholder="Try 'Stations near me', 'Within 5 km', 'Tezpur'..."
             placeholderTextColor="#94A3B8"
             value={searchQuery}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
             onChangeText={setSearchQuery}
             autoCapitalize="none"
             autoCorrect={false}
+            returnKeyType="search"
           />
           {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery('')}>
+            <TouchableOpacity
+              onPress={() => setSearchQuery('')}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
               <Ionicons name="close-circle" size={18} color="#94A3B8" />
             </TouchableOpacity>
           )}
         </View>
 
-        {/* Quick Filter Chips */}
+        {/* Single Clean Filter & Quick-Action Chips */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.cityRow}
         >
+          <TouchableOpacity
+            style={[
+              styles.readyFilterPill,
+              selectedCity === 'All' && !readyOnly && !searchQuery && styles.readyFilterActive,
+            ]}
+            onPress={() => {
+              setSelectedCity('All');
+              setReadyOnly(false);
+              setSearchQuery('');
+            }}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name="navigate"
+              size={12}
+              color={selectedCity === 'All' && !readyOnly && !searchQuery ? '#FFFFFF' : PALETTE.primaryDark}
+            />
+            <Text
+              style={[
+                styles.readyFilterText,
+                selectedCity === 'All' && !readyOnly && !searchQuery && { color: '#FFFFFF' },
+              ]}
+            >
+              Nearest First
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.readyFilterPill,
+              searchQuery.trim().toLowerCase() === 'within 5 km' && styles.readyFilterActive,
+            ]}
+            onPress={() => {
+              const active = searchQuery.trim().toLowerCase() === 'within 5 km';
+              setSearchQuery(active ? '' : 'Within 5 km');
+            }}
+            activeOpacity={0.8}
+          >
+            <Text
+              style={[
+                styles.readyFilterText,
+                searchQuery.trim().toLowerCase() === 'within 5 km' && { color: '#FFFFFF' },
+              ]}
+            >
+              Within 5 km
+            </Text>
+          </TouchableOpacity>
+
           <TouchableOpacity
             style={[styles.readyFilterPill, readyOnly && styles.readyFilterActive]}
             onPress={() => setReadyOnly((prev) => !prev)}
@@ -551,14 +608,13 @@ export default function StationsScreen() {
       {/* ── MAP VIEW vs LIST VIEW ── */}
       {viewMode === 'MAP' ? (
         <ScrollView
+          scrollEnabled={!mapInteracting}
           contentContainerStyle={styles.mapContainer}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
-              refreshing={isRefetching}
-              onRefresh={() => {
-                refetch();
-              }}
+              refreshing={isManualRefreshing}
+              onRefresh={handleManualRefresh}
               tintColor={PALETTE.primary}
               colors={[PALETTE.primary]}
             />
@@ -569,6 +625,8 @@ export default function StationsScreen() {
               stations={filteredStations}
               activeStationId={activeStation?.id ?? null}
               userLocation={userLocation}
+              onCenterUserLocation={detectUserLocation}
+              onInteractionChange={setMapInteracting}
               onSelectStation={(st) => {
                 if (activeStation?.id === st.id) {
                   setProfileStation(st);
@@ -624,8 +682,23 @@ export default function StationsScreen() {
             </ScrollView>
           )}
 
-          {activeStation ? (
-            renderStationCard(activeStation, true)
+          {filteredStations.length > 0 ? (
+            <View style={{ marginTop: 4 }}>
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: '800',
+                  color: PALETTE.textSecondary,
+                  marginBottom: 10,
+                  marginLeft: 2,
+                }}
+              >
+                Stations ({filteredStations.length}) • Nearest to farthest
+              </Text>
+              {filteredStations.map((station) =>
+                renderStationCard(station, activeStation?.id === station.id)
+              )}
+            </View>
           ) : (
             <View style={styles.emptyBox}>
               <Ionicons name="location-outline" size={34} color="#94A3B8" />
@@ -642,10 +715,8 @@ export default function StationsScreen() {
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
-              refreshing={isRefetching}
-              onRefresh={() => {
-                refetch();
-              }}
+              refreshing={isManualRefreshing}
+              onRefresh={handleManualRefresh}
               tintColor={PALETTE.primary}
               colors={[PALETTE.primary]}
             />

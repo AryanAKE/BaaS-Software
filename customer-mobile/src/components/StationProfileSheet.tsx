@@ -5,12 +5,13 @@
  * - Horizontal rounded Station Photo Gallery (featuring uploaded 97076517.avif + EV hub photos)
  * - Underline tabs: Overview ("Know before you go" card + address/operator), Bays (live slots), Reviews, About
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   ImageSourcePropType,
-  Modal,
+  PanResponder,
   Pressable,
   ScrollView,
   Share,
@@ -97,6 +98,94 @@ export const StationProfileSheet: React.FC<StationProfileSheetProps> = ({
   const [previewPhoto, setPreviewPhoto] = useState<ImageSourcePropType | null>(
     null
   );
+  const translateY = useRef(new Animated.Value(720)).current;
+  const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const scrollOffsetY = useRef(0);
+
+  useEffect(() => {
+    if (station) {
+      scrollOffsetY.current = 0;
+      translateY.setValue(420);
+      backdropOpacity.setValue(0);
+      Animated.parallel([
+        Animated.timing(backdropOpacity, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.spring(translateY, {
+          toValue: 0,
+          damping: 24,
+          stiffness: 260,
+          mass: 0.85,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  }, [station?.id, translateY, backdropOpacity]);
+
+  const dismissWithSlide = () => {
+    Animated.parallel([
+      Animated.timing(backdropOpacity, {
+        toValue: 0,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 760,
+        duration: 190,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      onClose();
+    });
+  };
+
+  const resetSheetPosition = () => {
+    Animated.spring(translateY, {
+      toValue: 0,
+      damping: 20,
+      stiffness: 260,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handlePanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, g) => g.dy > 2 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderMove: (_, g) => {
+        translateY.setValue(Math.max(0, g.dy));
+      },
+      onPanResponderRelease: (_, g) => {
+        if (g.dy > 90 || g.vy > 0.55) {
+          dismissWithSlide();
+        } else {
+          resetSheetPosition();
+        }
+      },
+      onPanResponderTerminate: resetSheetPosition,
+    })
+  ).current;
+
+  const sheetPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (_, g) =>
+        scrollOffsetY.current <= 2 && g.dy > 10 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+      onPanResponderMove: (_, g) => {
+        translateY.setValue(Math.max(0, g.dy));
+      },
+      onPanResponderRelease: (_, g) => {
+        if (g.dy > 90 || g.vy > 0.55) {
+          dismissWithSlide();
+        } else {
+          resetSheetPosition();
+        }
+      },
+      onPanResponderTerminate: resetSheetPosition,
+    })
+  ).current;
 
   const { data: availability, isLoading: baysLoading } =
     useQuery<StationAvailability>({
@@ -135,27 +224,22 @@ export const StationProfileSheet: React.FC<StationProfileSheetProps> = ({
   const slots = availability?.slots || [];
 
   return (
-    <Modal
-      visible={Boolean(station)}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-    >
-      <View style={styles.backdrop}>
-        <Pressable style={styles.dismissArea} onPress={onClose} />
+    <View style={styles.overlayRoot} pointerEvents="box-none">
+      <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+        <Pressable style={styles.dismissArea} onPress={dismissWithSlide} />
+      </Animated.View>
 
-        <View style={styles.sheet}>
-          {/* Drag Handle */}
-          <View style={styles.handleWrap}>
-            <View style={styles.handleBar} />
-          </View>
+      <Animated.View
+        style={[styles.sheet, { transform: [{ translateY }] }]}
+        {...sheetPanResponder.panHandlers}
+      >
+          {/* Draggable Handle + Pinned Header */}
+          <View {...handlePanResponder.panHandlers}>
+            <View style={styles.handleWrap}>
+              <View style={styles.handleBar} />
+            </View>
 
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollBody}
-          >
-            {/* Header Title + Quick Icons */}
-            <View style={styles.headerRow}>
+            <View style={styles.pinnedHeaderRow}>
               <Text style={styles.stationTitle} numberOfLines={2}>
                 {station.name}
               </Text>
@@ -182,12 +266,23 @@ export const StationProfileSheet: React.FC<StationProfileSheetProps> = ({
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.circleIconBtn}
-                  onPress={onClose}
+                  onPress={dismissWithSlide}
                 >
                   <Ionicons name="close" size={19} color={PALETTE.text} />
                 </TouchableOpacity>
               </View>
             </View>
+          </View>
+
+          <ScrollView
+            bounces={false}
+            scrollEventThrottle={16}
+            onScroll={(e) => {
+              scrollOffsetY.current = e.nativeEvent.contentOffset.y;
+            }}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollBody}
+          >
 
             {/* Rating + Category + Hours */}
             <View style={styles.ratingRow}>
@@ -570,27 +665,19 @@ export const StationProfileSheet: React.FC<StationProfileSheetProps> = ({
               </Text>
             </TouchableOpacity>
           </View>
-        </View>
-      </View>
+        </Animated.View>
 
       {/* Fullscreen Photo Preview Modal */}
-      <Modal
-        visible={Boolean(previewPhoto)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPreviewPhoto(null)}
-      >
+      {previewPhoto && (
         <Pressable
           style={styles.lightboxBackdrop}
           onPress={() => setPreviewPhoto(null)}
         >
-          {previewPhoto && (
-            <Image
-              source={previewPhoto}
-              style={styles.lightboxImage}
-              resizeMode="contain"
-            />
-          )}
+          <Image
+            source={previewPhoto}
+            style={styles.lightboxImage}
+            resizeMode="contain"
+          />
           <TouchableOpacity
             style={styles.lightboxClose}
             onPress={() => setPreviewPhoto(null)}
@@ -598,16 +685,29 @@ export const StationProfileSheet: React.FC<StationProfileSheetProps> = ({
             <Ionicons name="close" size={24} color="#FFFFFF" />
           </TouchableOpacity>
         </Pressable>
-      </Modal>
-    </Modal>
+      )}
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+  overlayRoot: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 100,
+    elevation: 30,
     justifyContent: 'flex-end',
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
   },
   dismissArea: {
     flex: 1,
@@ -621,8 +721,16 @@ const styles = StyleSheet.create({
   },
   handleWrap: {
     alignItems: 'center',
-    paddingTop: 10,
-    paddingBottom: 6,
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
+  pinnedHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingBottom: 8,
   },
   handleBar: {
     width: 40,
@@ -962,7 +1070,12 @@ const styles = StyleSheet.create({
   },
 
   lightboxBackdrop: {
-    flex: 1,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 120,
     backgroundColor: 'rgba(0, 0, 0, 0.92)',
     alignItems: 'center',
     justifyContent: 'center',

@@ -40,6 +40,11 @@ import {
   StationProfileSheet,
   STATION_THUMBNAIL,
 } from '../../src/components/StationProfileSheet';
+import {
+  sortStationsByDistance,
+  useUserLocation,
+} from '../../src/utils/location';
+import { AnimatedGaugeBar, useSmoothNumber } from '../../src/components/AnimatedTelemetry';
 
 const PALETTE = {
   bg: '#F6F8F7',
@@ -147,8 +152,10 @@ export default function HomeScreen() {
     [vehicles]
   );
 
-  const socVal = Math.round(Number(battery?.soc ?? 78));
-  const sohVal = Math.round(Number(battery?.soh ?? 95));
+  const rawSocVal = Math.round(Number(battery?.soc ?? 78));
+  const rawSohVal = Math.round(Number(battery?.soh ?? 95));
+  const socVal = Math.round(useSmoothNumber(rawSocVal) ?? rawSocVal);
+  const sohVal = Math.round(useSmoothNumber(rawSohVal) ?? rawSohVal);
   const energyKwh = Number(
     battery?.capacity_kwh ?? currentVehicle?.battery_capacity_kwh ?? 2.9
   ).toFixed(1);
@@ -166,7 +173,16 @@ export default function HomeScreen() {
       .slice(0, 5);
   }, [searchQuery, stations]);
 
-  const nearestStation = stations[0] || null;
+  const { userLocation } = useUserLocation();
+
+  const sortedStations = useMemo(
+    () => sortStationsByDistance(stations, userLocation),
+    [stations, userLocation]
+  );
+
+  const nearestEntry = sortedStations[0] || null;
+  const nearestStation = nearestEntry?.station || null;
+  const nearestDistanceKm = nearestEntry?.distanceKm ?? null;
 
   const activeBooking = useMemo(
     () =>
@@ -663,18 +679,13 @@ export default function HomeScreen() {
               <Text style={styles.socReadout}>{socVal}%</Text>
               <Text style={styles.socLabel}>Battery Charge</Text>
 
-              <View style={styles.socTrack}>
-                <View
-                  style={[
-                    styles.socFill,
-                    {
-                      width: `${Math.max(4, Math.min(100, socVal))}%`,
-                      backgroundColor:
-                        socVal <= 20 ? PALETTE.danger : PALETTE.primary,
-                    },
-                  ]}
-                />
-              </View>
+              <AnimatedGaugeBar
+                percent={socVal}
+                fillColor={socVal <= 20 ? PALETTE.danger : PALETTE.primary}
+                trackStyle={styles.socTrack}
+                fillStyle={styles.socFill}
+                minPercent={4}
+              />
 
               <View style={styles.heroStatsRow}>
                 <View style={styles.heroStatItem}>
@@ -800,6 +811,7 @@ export default function HomeScreen() {
                 color={PALETTE.textMuted}
               />
               <Text style={styles.stationMetaText}>
+                {nearestDistanceKm !== null ? `${nearestDistanceKm} km away • ` : ''}
                 {nearestStation.operator_name || 'Assam EV Grid Operator'} •{' '}
                 {nearestStation.charging_batteries} charging
               </Text>
@@ -1089,7 +1101,7 @@ export default function HomeScreen() {
 
                 <Text style={styles.fieldLabel}>Dispatch Hub</Text>
                 <View style={styles.chipRow}>
-                  {stations.slice(0, 3).map((st) => {
+                  {sortedStations.slice(0, 3).map(({ station: st }) => {
                     const active =
                       (deliveryStationId ?? nearestStation?.id) === st.id;
                     return (

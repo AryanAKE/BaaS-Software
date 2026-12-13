@@ -2,6 +2,7 @@
  * BaaS Customer Mobile — Dashboard Data Queries (TanStack Query)
  * Fetches real database-driven customer telemetry, subscriptions, stations, and activity.
  */
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   batteryApi,
@@ -56,6 +57,7 @@ export function useSwapHistory() {
 
 export function useDashboardData() {
   const queryClient = useQueryClient();
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const batteryQuery = useCurrentBattery();
   const subQuery = useMySubscription();
   const stationsQuery = useStations();
@@ -67,20 +69,19 @@ export function useDashboardData() {
     subQuery.isLoading &&
     stationsQuery.isLoading;
 
-  const isRefreshing =
-    batteryQuery.isRefetching ||
-    subQuery.isRefetching ||
-    stationsQuery.isRefetching ||
-    reservationsQuery.isRefetching;
-
   const refetchAll = async () => {
-    await Promise.allSettled([
-      queryClient.invalidateQueries({ queryKey: ['myCurrentBattery'] }),
-      queryClient.invalidateQueries({ queryKey: ['mySubscription'] }),
-      queryClient.invalidateQueries({ queryKey: ['stations'] }),
-      queryClient.invalidateQueries({ queryKey: ['myReservations'] }),
-      queryClient.invalidateQueries({ queryKey: ['mySwapHistory'] }),
-    ]);
+    setIsManualRefreshing(true);
+    try {
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: ['myCurrentBattery'] }),
+        queryClient.invalidateQueries({ queryKey: ['mySubscription'] }),
+        queryClient.invalidateQueries({ queryKey: ['stations'] }),
+        queryClient.invalidateQueries({ queryKey: ['myReservations'] }),
+        queryClient.invalidateQueries({ queryKey: ['mySwapHistory'] }),
+      ]);
+    } finally {
+      setIsManualRefreshing(false);
+    }
   };
 
   return {
@@ -103,7 +104,7 @@ export function useDashboardData() {
     swapsLoading: swapsQuery.isLoading,
 
     isInitialLoading,
-    isRefreshing,
+    isRefreshing: isManualRefreshing,
     refetchAll,
   };
 }

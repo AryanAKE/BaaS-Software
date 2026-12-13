@@ -3,9 +3,11 @@
  * - Cohesive #F6F8F7 canvas, #FFFFFF cards, #16A34A emerald accents
  * - 4 clear tabs: Bookings, Deliveries (live stepper + post-delivery receipts), Swaps, Billing
  */
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
+  Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -50,7 +52,13 @@ const PALETTE = {
   dangerBorder: '#FECACA',
 };
 
-type ActivityTab = 'RESERVATIONS' | 'DELIVERIES' | 'SWAPS' | 'TRANSACTIONS';
+type ActivityTab = 'ALL' | 'SWAPS' | 'RESERVATIONS' | 'DELIVERIES' | 'TRANSACTIONS';
+
+type SelectedActivity =
+  | { kind: 'SWAP'; data: any }
+  | { kind: 'BOOKING'; data: any }
+  | { kind: 'DELIVERY'; data: ServiceRequest }
+  | null;
 
 function formatWhen(iso?: string | null): string {
   if (!iso) return '—';
@@ -69,13 +77,14 @@ export default function ActivityScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState<ActivityTab>('RESERVATIONS');
+  const [activeTab, setActiveTab] = useState<ActivityTab>('ALL');
   const [cancellingId, setCancellingId] = useState<number | null>(null);
+  const [selectedActivity, setSelectedActivity] = useState<SelectedActivity>(null);
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
 
   const {
     data: reservations = [],
     isLoading: resLoading,
-    isRefetching: resRefetching,
     refetch: refetchRes,
   } = useQuery({
     queryKey: ['myReservationsActivity'],
@@ -87,7 +96,6 @@ export default function ActivityScreen() {
   const {
     data: deliveries = [],
     isLoading: deliveriesLoading,
-    isRefetching: deliveriesRefetching,
     refetch: refetchDeliveries,
   } = useQuery<ServiceRequest[]>({
     queryKey: ['myServiceRequestsActivity'],
@@ -135,12 +143,17 @@ export default function ActivityScreen() {
   });
 
   const onRefresh = async () => {
-    await Promise.allSettled([
-      refetchRes(),
-      refetchDeliveries(),
-      refetchSwaps(),
-      refetchTx(),
-    ]);
+    setIsManualRefreshing(true);
+    try {
+      await Promise.allSettled([
+        refetchRes(),
+        refetchDeliveries(),
+        refetchSwaps(),
+        refetchTx(),
+      ]);
+    } finally {
+      setIsManualRefreshing(false);
+    }
   };
 
   const handleCancelReservation = async (reservationId: number) => {
@@ -170,6 +183,81 @@ export default function ActivityScreen() {
       setCancellingId(null);
     }
   };
+
+  const allFeedItems = useMemo(() => {
+    const items: Array<{ key: string; sortTs: number; kind: 'SWAP' | 'BOOKING' | 'DELIVERY'; data: any }> = [];
+    swaps.forEach((s: any) => {
+      const ts = new Date(s.swap_completed_at || s.created_at || 0).getTime() || 0;
+      items.push({ key: `swap-${s.id}`, sortTs: ts, kind: 'SWAP', data: s });
+    });
+    reservations.forEach((r: any) => {
+      const ts = new Date(r.scheduled_time || r.created_at || 0).getTime() || 0;
+      items.push({ key: `res-${r.id}`, sortTs: ts, kind: 'BOOKING', data: r });
+    });
+    deliveries.forEach((d: ServiceRequest) => {
+      const ts = new Date(d.created_at || 0).getTime() || 0;
+      items.push({ key: `del-${d.id}`, sortTs: ts, kind: 'DELIVERY', data: d });
+    });
+    return items.sort((a, b) => b.sortTs - a.sortTs);
+  }, [swaps, reservations, deliveries]);
+
+  const renderSwapCard = (swap: any) => (
+    <TouchableOpacity
+      key={`swap-card-${swap.id}`}
+      style={styles.swapItemCard}
+      onPress={() => setSelectedActivity({ kind: 'SWAP', data: swap })}
+      activeOpacity={0.82}
+    >
+      <View style={styles.swapCardHeader}>
+        <View style={styles.swapStationRow}>
+          <View style={styles.swapIconBubble}>
+            <Ionicons name="repeat" size={17} color={PALETTE.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.swapStationName} numberOfLines={1}>
+              {swap.station_name || `Station #${swap.station_id} Swap`}
+            </Text>
+            <Text style={styles.swapDateText}>
+              {formatWhen(swap.swap_completed_at || swap.created_at)}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.energyDispensedBadge}>
+          <Ionicons name="flash" size={12} color={PALETTE.primary} />
+          <Text style={styles.energyDispensedText}>
+            {swap.amount_charged ? `₹${swap.amount_charged.toFixed(0)}` : 'Plan Swap'}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.swapCardDivider} />
+
+      <View style={styles.swapMetricsRow}>
+        <View style={styles.swapMetricCol}>
+          <Text style={styles.swapMetricSub}>SOC RECEIVED</Text>
+          <Text style={styles.swapMetricVal}>{swap.battery_given_soc ?? 95}%</Text>
+        </View>
+
+        <View style={styles.swapMetricCol}>
+          <Text style={styles.swapMetricSub}>SOH RETENTION</Text>
+          <Text style={styles.swapMetricValGreen}>{swap.battery_given_soh ?? 94}%</Text>
+        </View>
+
+        <View style={styles.swapMetricCol}>
+          <Text style={styles.swapMetricSub}>BATTERY ISSUED</Text>
+          <Text style={styles.swapMetricVal}>#{swap.battery_given_id || 'Pack'}</Text>
+        </View>
+      </View>
+
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', marginTop: 10, gap: 4 }}>
+        <Text style={{ fontSize: 11.5, fontWeight: '700', color: PALETTE.primaryDark }}>
+          Tap for full swap details
+        </Text>
+        <Ionicons name="chevron-forward" size={13} color={PALETTE.primaryDark} />
+      </View>
+    </TouchableOpacity>
+  );
 
   const renderDeliveryCard = (d: ServiceRequest) => {
     const isDisaster = d.request_type === 'DISASTER_EMERGENCY';
@@ -396,7 +484,7 @@ export default function ActivityScreen() {
         <View style={styles.headerLeftCol}>
           <Text style={styles.headerTitle}>Activity</Text>
           <Text style={styles.headerSubtitle}>
-            Bookings, fast deliveries, swaps &amp; billing
+            All swaps, bookings, deliveries &amp; billing
           </Text>
         </View>
 
@@ -411,12 +499,17 @@ export default function ActivityScreen() {
 
       {/* Segmented Tabs */}
       <View style={styles.segmentedContainer}>
-        <View style={styles.segmentedSwitcher}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.segmentedSwitcher}
+        >
           {(
             [
+              { key: 'ALL', label: 'All', count: allFeedItems.length },
+              { key: 'SWAPS', label: 'Swaps', count: swaps.length },
               { key: 'RESERVATIONS', label: 'Bookings', count: reservations.length },
               { key: 'DELIVERIES', label: 'Deliveries', count: deliveries.length },
-              { key: 'SWAPS', label: 'Swaps', count: swaps.length },
               { key: 'TRANSACTIONS', label: 'Billing', count: transactions.length },
             ] as const
           ).map((tab) => {
@@ -441,7 +534,7 @@ export default function ActivityScreen() {
               </TouchableOpacity>
             );
           })}
-        </View>
+        </ScrollView>
       </View>
 
       <ScrollView
@@ -449,13 +542,63 @@ export default function ActivityScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={resRefetching || deliveriesRefetching}
+            refreshing={isManualRefreshing}
             onRefresh={onRefresh}
             tintColor={PALETTE.primary}
             colors={[PALETTE.primary]}
           />
         }
       >
+        {/* Tab 0: Unified All Feed (Every Swap, Booking & Delivery) */}
+        {activeTab === 'ALL' && (
+          <View>
+            {resLoading || deliveriesLoading || swapsLoading ? (
+              <View>
+                <SkeletonLoader height={140} borderRadiusValue={20} style={{ marginBottom: 12 }} />
+                <SkeletonLoader height={140} borderRadiusValue={20} />
+              </View>
+            ) : allFeedItems.length > 0 ? (
+              allFeedItems.map((item) => {
+                if (item.kind === 'SWAP') {
+                  return renderSwapCard(item.data);
+                }
+                if (item.kind === 'DELIVERY') {
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
+                      activeOpacity={0.85}
+                      onPress={() => setSelectedActivity({ kind: 'DELIVERY', data: item.data })}
+                    >
+                      {renderDeliveryCard(item.data)}
+                    </TouchableOpacity>
+                  );
+                }
+                return (
+                  <TouchableOpacity
+                    key={item.key}
+                    activeOpacity={0.85}
+                    onPress={() => setSelectedActivity({ kind: 'BOOKING', data: item.data })}
+                  >
+                    <ReservationCard
+                      reservation={item.data}
+                      onCancel={() => handleCancelReservation(item.data.id)}
+                      cancelling={cancellingId === item.data.id}
+                    />
+                  </TouchableOpacity>
+                );
+              })
+            ) : (
+              <EmptyState
+                icon="pulse-outline"
+                title="No Activity Yet"
+                description="Your battery swaps, station bookings, and roadside deliveries will appear here."
+                actionTitle="Find a Station"
+                onActionPress={() => router.push('/(tabs)/stations')}
+              />
+            )}
+          </View>
+        )}
+
         {/* Tab 1: Reservations */}
         {activeTab === 'RESERVATIONS' && (
           <View>
@@ -470,12 +613,17 @@ export default function ActivityScreen() {
               </View>
             ) : reservations.length > 0 ? (
               reservations.map((reservation) => (
-                <ReservationCard
+                <TouchableOpacity
                   key={reservation.id}
-                  reservation={reservation}
-                  onCancel={() => handleCancelReservation(reservation.id)}
-                  cancelling={cancellingId === reservation.id}
-                />
+                  activeOpacity={0.85}
+                  onPress={() => setSelectedActivity({ kind: 'BOOKING', data: reservation })}
+                >
+                  <ReservationCard
+                    reservation={reservation}
+                    onCancel={() => handleCancelReservation(reservation.id)}
+                    cancelling={cancellingId === reservation.id}
+                  />
+                </TouchableOpacity>
               ))
             ) : (
               <EmptyState
@@ -502,7 +650,15 @@ export default function ActivityScreen() {
                 <SkeletonLoader height={170} borderRadiusValue={20} />
               </View>
             ) : deliveries.length > 0 ? (
-              deliveries.map((d) => renderDeliveryCard(d))
+              deliveries.map((d) => (
+                <TouchableOpacity
+                  key={`del-wrap-${d.id}`}
+                  activeOpacity={0.85}
+                  onPress={() => setSelectedActivity({ kind: 'DELIVERY', data: d })}
+                >
+                  {renderDeliveryCard(d)}
+                </TouchableOpacity>
+              ))
             ) : (
               <EmptyState
                 icon="medkit-outline"
@@ -528,63 +684,7 @@ export default function ActivityScreen() {
                 <SkeletonLoader height={120} borderRadiusValue={20} />
               </View>
             ) : swaps.length > 0 ? (
-              swaps.map((swap) => (
-                <View key={swap.id} style={styles.swapItemCard}>
-                  <View style={styles.swapCardHeader}>
-                    <View style={styles.swapStationRow}>
-                      <View style={styles.swapIconBubble}>
-                        <Ionicons
-                          name="repeat"
-                          size={17}
-                          color={PALETTE.primary}
-                        />
-                      </View>
-                      <View>
-                        <Text style={styles.swapStationName}>
-                          {swap.station_name || `Station #${swap.station_id} Swap`}
-                        </Text>
-                        <Text style={styles.swapDateText}>
-                          {formatWhen(swap.swap_completed_at || swap.created_at)}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.energyDispensedBadge}>
-                      <Ionicons name="flash" size={12} color={PALETTE.primary} />
-                      <Text style={styles.energyDispensedText}>
-                        {swap.amount_charged
-                          ? `₹${swap.amount_charged.toFixed(0)}`
-                          : 'Plan Swap'}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.swapCardDivider} />
-
-                  <View style={styles.swapMetricsRow}>
-                    <View style={styles.swapMetricCol}>
-                      <Text style={styles.swapMetricSub}>SOC RECEIVED</Text>
-                      <Text style={styles.swapMetricVal}>
-                        {swap.battery_given_soc ?? 95}%
-                      </Text>
-                    </View>
-
-                    <View style={styles.swapMetricCol}>
-                      <Text style={styles.swapMetricSub}>SOH RETENTION</Text>
-                      <Text style={styles.swapMetricValGreen}>
-                        {swap.battery_given_soh ?? 94}%
-                      </Text>
-                    </View>
-
-                    <View style={styles.swapMetricCol}>
-                      <Text style={styles.swapMetricSub}>BATTERY ISSUED</Text>
-                      <Text style={styles.swapMetricVal}>
-                        #{swap.battery_given_id || 'Pack'}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              ))
+              swaps.map((swap) => renderSwapCard(swap))
             ) : (
               <EmptyState
                 icon="repeat-outline"
@@ -654,11 +754,326 @@ export default function ActivityScreen() {
           </View>
         )}
       </ScrollView>
+
+      {/* Activity Detail Modal (Swap, Booking, Delivery) */}
+      <Modal
+        visible={Boolean(selectedActivity)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedActivity(null)}
+      >
+        <View style={styles.detailBackdrop}>
+          <Pressable style={{ flex: 1 }} onPress={() => setSelectedActivity(null)} />
+          <View style={styles.detailSheet}>
+            <View style={styles.detailHandle} />
+
+            {selectedActivity?.kind === 'SWAP' && (
+              <View>
+                <View style={styles.detailHeader}>
+                  <View style={styles.swapIconBubble}>
+                    <Ionicons name="repeat" size={20} color={PALETTE.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.detailTitle}>
+                      {selectedActivity.data.station_name || `Station #${selectedActivity.data.station_id} Swap`}
+                    </Text>
+                    <Text style={styles.detailSub}>
+                      Swap ID: SWP-{selectedActivity.data.id} • {formatWhen(selectedActivity.data.swap_completed_at || selectedActivity.data.created_at)}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.detailCloseBtn}
+                    onPress={() => setSelectedActivity(null)}
+                  >
+                    <Ionicons name="close" size={19} color={PALETTE.text} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.detailGrid}>
+                  <View style={styles.detailStatBox}>
+                    <Text style={styles.detailStatLabel}>SOC RECEIVED</Text>
+                    <Text style={styles.detailStatVal}>
+                      {selectedActivity.data.battery_given_soc ?? 95}%
+                    </Text>
+                  </View>
+                  <View style={styles.detailStatBox}>
+                    <Text style={styles.detailStatLabel}>SOH HEALTH</Text>
+                    <Text style={[styles.detailStatVal, { color: PALETTE.primaryDark }]}>
+                      {selectedActivity.data.battery_given_soh ?? 94}%
+                    </Text>
+                  </View>
+                  <View style={styles.detailStatBox}>
+                    <Text style={styles.detailStatLabel}>CHARGED</Text>
+                    <Text style={styles.detailStatVal}>
+                      {selectedActivity.data.amount_charged
+                        ? `₹${selectedActivity.data.amount_charged.toFixed(0)}`
+                        : 'Plan'}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.detailRowsCard}>
+                  <View style={styles.detailRowItem}>
+                    <Text style={styles.detailRowKey}>Battery Issued</Text>
+                    <Text style={styles.detailRowVal}>
+                      Pack #{selectedActivity.data.battery_given_id || '—'}
+                    </Text>
+                  </View>
+                  <View style={styles.detailRowItem}>
+                    <Text style={styles.detailRowKey}>Battery Returned</Text>
+                    <Text style={styles.detailRowVal}>
+                      {selectedActivity.data.battery_returned_id
+                        ? `Pack #${selectedActivity.data.battery_returned_id}${
+                            selectedActivity.data.battery_returned_soc !== undefined &&
+                            selectedActivity.data.battery_returned_soc !== null
+                              ? ` (${selectedActivity.data.battery_returned_soc}% SOC)`
+                              : ''
+                          }`
+                        : 'Walk-in / First issue'}
+                    </Text>
+                  </View>
+                  <View style={styles.detailRowItem}>
+                    <Text style={styles.detailRowKey}>Status</Text>
+                    <StatusBadge status={selectedActivity.data.status || 'COMPLETED'} size="sm" />
+                  </View>
+                  {selectedActivity.data.vehicle_id ? (
+                    <View style={styles.detailRowItem}>
+                      <Text style={styles.detailRowKey}>Vehicle ID</Text>
+                      <Text style={styles.detailRowVal}>EV #{selectedActivity.data.vehicle_id}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            )}
+
+            {selectedActivity?.kind === 'BOOKING' && (
+              <View>
+                <View style={styles.detailHeader}>
+                  <View style={styles.swapIconBubble}>
+                    <Ionicons name="calendar" size={20} color={PALETTE.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.detailTitle}>
+                      {selectedActivity.data.station_name || `Station #${selectedActivity.data.station_id}`}
+                    </Text>
+                    <Text style={styles.detailSub}>
+                      Booking ID: RES-{selectedActivity.data.id}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.detailCloseBtn}
+                    onPress={() => setSelectedActivity(null)}
+                  >
+                    <Ionicons name="close" size={19} color={PALETTE.text} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.detailRowsCard}>
+                  <View style={styles.detailRowItem}>
+                    <Text style={styles.detailRowKey}>Scheduled Time</Text>
+                    <Text style={styles.detailRowVal}>
+                      {formatWhen(selectedActivity.data.scheduled_time)}
+                    </Text>
+                  </View>
+                  <View style={styles.detailRowItem}>
+                    <Text style={styles.detailRowKey}>Status</Text>
+                    <StatusBadge status={selectedActivity.data.status || 'CONFIRMED'} size="sm" />
+                  </View>
+                  <View style={styles.detailRowItem}>
+                    <Text style={styles.detailRowKey}>Payment</Text>
+                    <Text style={styles.detailRowVal}>
+                      {selectedActivity.data.price_amount > 0
+                        ? `₹${Math.round(selectedActivity.data.price_amount)} (${selectedActivity.data.payment_status || 'PENDING'})`
+                        : 'Plan Covered'}
+                    </Text>
+                  </View>
+                  {selectedActivity.data.notes ? (
+                    <View style={styles.detailRowItem}>
+                      <Text style={styles.detailRowKey}>Notes</Text>
+                      <Text style={styles.detailRowVal}>{selectedActivity.data.notes}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            )}
+
+            {selectedActivity?.kind === 'DELIVERY' && (
+              <View>
+                <View style={styles.detailHeader}>
+                  <View style={styles.swapIconBubble}>
+                    <Ionicons name="flash" size={20} color={PALETTE.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.detailTitle}>
+                      {selectedActivity.data.request_type === 'DISASTER_EMERGENCY'
+                        ? 'Disaster Emergency Battery Rescue'
+                        : 'Roadside Battery Delivery'}
+                    </Text>
+                    <Text style={styles.detailSub}>
+                      Dispatch ID: SOS-{selectedActivity.data.id} • {formatWhen(selectedActivity.data.created_at)}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.detailCloseBtn}
+                    onPress={() => setSelectedActivity(null)}
+                  >
+                    <Ionicons name="close" size={19} color={PALETTE.text} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.detailRowsCard}>
+                  <View style={styles.detailRowItem}>
+                    <Text style={styles.detailRowKey}>Location</Text>
+                    <Text style={styles.detailRowVal}>{selectedActivity.data.location_address}</Text>
+                  </View>
+                  <View style={styles.detailRowItem}>
+                    <Text style={styles.detailRowKey}>Dispatch Hub</Text>
+                    <Text style={styles.detailRowVal}>
+                      {selectedActivity.data.station_name || 'Nearest Sonitpur Station'}
+                    </Text>
+                  </View>
+                  <View style={styles.detailRowItem}>
+                    <Text style={styles.detailRowKey}>Status</Text>
+                    <StatusBadge status={selectedActivity.data.status} size="sm" />
+                  </View>
+                  <View style={styles.detailRowItem}>
+                    <Text style={styles.detailRowKey}>Delivery Fee</Text>
+                    <Text style={styles.detailRowVal}>
+                      {selectedActivity.data.fee_inr > 0
+                        ? `₹${Math.round(selectedActivity.data.fee_inr)}`
+                        : 'FREE Rescue'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            <TouchableOpacity
+              style={styles.detailDoneBtn}
+              onPress={() => setSelectedActivity(null)}
+            >
+              <Text style={styles.detailDoneText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  detailBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  detailSheet: {
+    backgroundColor: PALETTE.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 28,
+  },
+  detailHandle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    marginBottom: 14,
+  },
+  detailHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 16,
+  },
+  detailTitle: {
+    fontSize: 17,
+    fontWeight: '900',
+    color: PALETTE.text,
+  },
+  detailSub: {
+    fontSize: 12,
+    color: PALETTE.textMuted,
+    marginTop: 2,
+  },
+  detailCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  detailGrid: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  detailStatBox: {
+    flex: 1,
+    backgroundColor: PALETTE.primarySoft,
+    borderWidth: 1,
+    borderColor: PALETTE.primaryBorder,
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+  },
+  detailStatLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: PALETTE.textMuted,
+    marginBottom: 2,
+  },
+  detailStatVal: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: PALETTE.text,
+  },
+  detailRowsCard: {
+    backgroundColor: PALETTE.surfaceMuted,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    marginBottom: 16,
+  },
+  detailRowItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: PALETTE.divider,
+    gap: 12,
+  },
+  detailRowKey: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: PALETTE.textMuted,
+  },
+  detailRowVal: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: PALETTE.text,
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  detailDoneBtn: {
+    backgroundColor: PALETTE.primary,
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  detailDoneText: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '800',
+  },
   safeArea: {
     flex: 1,
     backgroundColor: PALETTE.bg,
