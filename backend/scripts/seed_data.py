@@ -377,7 +377,7 @@ def seed():
             db.commit()
             print(f"  [+] Seeded 20 telemetry records for {deployed_battery.battery_uid}")
 
-        # ── Station Operator Account ──────────────────────────────────────────
+        # ── Master Operator + Individual Station Operators ───────────────────
         op_user = db.query(User).filter(User.email == "operator@baas.com").first()
         if not op_user:
             op_user = User(
@@ -392,16 +392,40 @@ def seed():
             db.add(op_user)
             db.commit()
             db.refresh(op_user)
-            print("  [+] Created station operator: operator@baas.com / Operator@1234")
+            print("  [+] Created master operator: operator@baas.com / Operator@1234")
         else:
-            print("  [-] Operator account already exists")
+            print("  [-] Master operator account already exists")
 
-        # Assign operator_id to unassigned stations
-        unassigned = db.query(Station).filter(Station.operator_id.is_(None)).all()
-        if unassigned and op_user:
-            for st in unassigned:
+        station_operator_profiles = [
+            ("Rajiv Bora", "ashutosh.ops@baas.com", "+919800011201"),
+            ("Priya Kalita", "udmari.ops@baas.com", "+919800011202"),
+            ("Ankur Das", "kacharigaon.ops@baas.com", "+919800011203"),
+            ("Meera Gogoi", "lokhra.ops@baas.com", "+919800011204"),
+            ("Dipankar Sharma", "nirmal.ops@baas.com", "+919800011205"),
+            ("Neha Hazarika", "balipara.ops@baas.com", "+919800011206"),
+        ]
+        all_stations = db.query(Station).order_by(Station.id.asc()).all()
+        for idx, st in enumerate(all_stations):
+            if idx < len(station_operator_profiles):
+                full_name, email, phone = station_operator_profiles[idx]
+                st_op = db.query(User).filter(User.email == email).first()
+                if not st_op:
+                    st_op = User(
+                        full_name=full_name,
+                        email=email,
+                        phone=phone,
+                        hashed_password=hash_password("Operator@1234"),
+                        role=UserRole.OPERATOR,
+                        is_active=True,
+                        is_verified=True,
+                    )
+                    db.add(st_op)
+                    db.flush()
+                if st.operator_id is None or (op_user and st.operator_id == op_user.id):
+                    st.operator_id = st_op.id
+            elif st.operator_id is None and op_user:
                 st.operator_id = op_user.id
-            db.commit()
+        db.commit()
 
         # Ensure charging batteries have active ChargingSession entries
         charging_slots = (

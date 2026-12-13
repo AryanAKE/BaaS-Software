@@ -105,6 +105,20 @@ class OperatorReservationCreate(BaseModel):
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+def _scoped_station_id(current_user: User, requested_station_id: int | None) -> int | None:
+    """Restrict station-scoped operator logins to their assigned station."""
+    locked_sid = getattr(current_user, "_token_station_id", None)
+    if locked_sid is None:
+        return requested_station_id
+    locked_int = int(locked_sid)
+    if requested_station_id is not None and int(requested_station_id) != locked_int:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access restricted to your logged-in station",
+        )
+    return locked_int
+
+
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -458,13 +472,17 @@ def _perform_physical_swap(
 def get_operator_overview(
     station_id: int | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """Aggregate KPIs for the Station Operator Command Center."""
+    station_id = _scoped_station_id(current_user, station_id)
     now = _utc_now()
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
-    stations = db.query(Station).order_by(Station.id.asc()).all()
+    stations_q = db.query(Station)
+    if station_id is not None:
+        stations_q = stations_q.filter(Station.id == station_id)
+    stations = stations_q.order_by(Station.id.asc()).all()
     selected_station = None
     if station_id is not None:
         selected_station = db.get(Station, station_id)
@@ -596,10 +614,14 @@ def get_operator_overview(
 @router.get("/stations")
 def list_operator_stations(
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
-    """List every station across all operational statuses with live inventory metrics."""
-    stations = db.query(Station).order_by(Station.id.asc()).all()
+    """List stations accessible to the authenticated operator with live inventory metrics."""
+    locked_sid = _scoped_station_id(current_user, None)
+    q = db.query(Station)
+    if locked_sid is not None:
+        q = q.filter(Station.id == locked_sid)
+    stations = q.order_by(Station.id.asc()).all()
     output = []
     for s in stations:
         metrics = _station_metrics(db, s)
@@ -625,9 +647,10 @@ def update_station_status(
     station_id: int,
     body: StationStatusUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """Toggle a station between ACTIVE, MAINTENANCE, and OFFLINE."""
+    _scoped_station_id(current_user, station_id)
     station = db.get(Station, station_id)
     if not station:
         raise HTTPException(status_code=404, detail="Station not found")
@@ -647,9 +670,10 @@ def update_station_status(
 def get_station_rack(
     station_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """Detailed hardware slot matrix with live battery telemetry & active charging ETA."""
+    _scoped_station_id(current_user, station_id)
     station = db.get(Station, station_id)
     if not station:
         raise HTTPException(status_code=404, detail="Station not found")
@@ -740,9 +764,10 @@ def perform_slot_action(
     slot_id: int,
     body: SlotActionRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """Execute hardware rack bay operations: dock, eject, start charging, mark ready, isolate/clear fault."""
+    _scoped_station_id(current_user, station_id)
     slot = (
         db.query(StationSlot)
         .filter(StationSlot.id == slot_id, StationSlot.station_id == station_id)
@@ -873,9 +898,10 @@ def list_operator_reservations(
     station_id: int | None = None,
     status_filter: ReservationStatus | None = Query(None, alias="status"),
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """List customer reservations across stations with vehicle and installed battery info."""
+    station_id = _scoped_station_id(current_user, station_id)
     now = _utc_now()
     # Auto-expire lapsed reservations on read
     db.query(Reservation).filter(
@@ -943,9 +969,10 @@ def list_operator_reservations(
 def create_operator_reservation(
     body: OperatorReservationCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """Create a scheduled battery swap/charge booking for a customer from the Operator Console."""
+    _scoped_station_id(current_user, body.station_id)
     customer = db.get(User, body.customer_id)
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
@@ -1162,9 +1189,10 @@ def operator_cancel_reservation(
 def walk_in_swap(
     body: WalkInSwapRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """Process an immediate walk-in EV swap without a prior mobile reservation."""
+    _scoped_station_id(current_user, body.station_id)
     station = db.query(Station).filter(Station.id == body.station_id).with_for_update().first()
     if not station:
         raise HTTPException(status_code=404, detail="Station not found")
@@ -1243,9 +1271,10 @@ def list_operator_batteries(
     station_id: int | None = None,
     search: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """List all battery packs across racks and customer vehicles with latest BMS readings."""
+    station_id = _scoped_station_id(current_user, station_id)
     query = db.query(Battery)
     if status_filter is not None:
         query = query.filter(Battery.status == status_filter)
@@ -1492,9 +1521,10 @@ def list_operator_alerts(
     active_only: bool = False,
     station_id: int | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """List safety alerts across the station network."""
+    station_id = _scoped_station_id(current_user, station_id)
     query = db.query(SafetyAlert)
     if active_only:
         query = query.filter(SafetyAlert.is_resolved == False)
@@ -1652,9 +1682,10 @@ def list_operator_swaps(
     station_id: int | None = None,
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """Audit trail of completed battery swaps."""
+    station_id = _scoped_station_id(current_user, station_id)
     query = db.query(SwapHistory)
     if station_id is not None:
         query = query.filter(SwapHistory.station_id == station_id)
@@ -1687,9 +1718,10 @@ def list_charging_sessions(
     active_only: bool = False,
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """Active and historical rack charging sessions."""
+    station_id = _scoped_station_id(current_user, station_id)
     query = db.query(ChargingSession)
     if station_id is not None:
         query = query.filter(ChargingSession.station_id == station_id)
@@ -1795,9 +1827,10 @@ def list_customers_directory(
 def list_operator_service_requests(
     station_id: int | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
     """List emergency breakdown and disaster battery delivery requests."""
+    station_id = _scoped_station_id(current_user, station_id)
     query = db.query(ServiceRequest)
     if station_id is not None:
         query = query.filter(ServiceRequest.station_id == station_id)

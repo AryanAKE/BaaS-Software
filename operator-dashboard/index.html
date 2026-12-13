@@ -3,203 +3,239 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoltSwap Ops — Battery Swap Station Control Center</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css" />
+  <meta http-equiv="Cache-Control" content="no-store" />
+  <title>BaaS Software — Station Command Console</title>
+  <link rel="stylesheet" href="./css/styles.css?v=20261212c" />
 </head>
 <body>
-  <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <!-- Login View -->
+  <!-- Login Screen -->
   <div id="login-screen" class="login-screen">
-    <div class="login-card">
-      <div class="login-brand">
-        <div class="brand-badge">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
-          </svg>
+    <div class="login-layout">
+      <div class="login-showcase">
+        <div class="showcase-top">
+          <div class="brand-badge light">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+            </svg>
+          </div>
+          <span class="showcase-pill">Sonitpur EV Grid</span>
         </div>
-        <div>
-          <h1>VoltSwap Ops</h1>
-          <p>Battery Swap Station Control Center</p>
+
+        <div class="showcase-copy">
+          <span class="showcase-eyebrow">STATION OPERATIONS CONSOLE</span>
+          <h2>Manage charging bays, live swaps, and emergency battery dispatch.</h2>
+          <p>Real-time telemetry, BMS safety interlocks, and customer reservations unified across every Sonitpur hub.</p>
+        </div>
+
+        <div class="showcase-metrics">
+          <div class="showcase-stat">
+            <strong>6+ Bays</strong>
+            <span>Per Hub Matrix</span>
+          </div>
+          <div class="showcase-stat">
+            <strong>Layer-5</strong>
+            <span>BMS Protection</span>
+          </div>
+          <div class="showcase-stat">
+            <strong>Live WS</strong>
+            <span>Auto Telemetry</span>
+          </div>
         </div>
       </div>
 
-      <form id="login-form" class="login-form">
-        <div class="form-group">
-          <label for="login-email">Operator Email</label>
-          <input id="login-email" type="email" value="operator@baas.com" placeholder="operator@baas.com" required autocomplete="email" />
+      <div class="login-card">
+        <div class="login-brand">
+          <div>
+            <h1>Station Operator Sign In</h1>
+            <p>Select your EV charging station and enter your password</p>
+          </div>
         </div>
-        <div class="form-group">
-          <label for="login-password">Password</label>
-          <input id="login-password" type="password" value="Operator@1234" placeholder="Enter password" required autocomplete="current-password" />
-        </div>
-        <div id="login-error" class="alert-inline hidden"></div>
-        <button id="login-submit" type="submit" class="btn btn-primary btn-full">
-          Sign In to Station Console
-        </button>
-      </form>
 
-      <div class="login-demo-hint">
-        <span class="hint-label">Demo Operator Credentials</span>
-        <div class="hint-row">
-          <code>operator@baas.com</code>
-          <span>/</span>
-          <code>Operator@1234</code>
-          <button type="button" id="fill-demo-btn" class="btn-link">Auto-fill</button>
+        <form id="login-form" class="login-form">
+          <div id="station-login-group" class="form-group">
+            <label for="login-station">Select Your Station</label>
+            <select id="login-station" required>
+              <option value="">Loading Sonitpur stations...</option>
+            </select>
+            <div id="station-op-preview" class="station-op-preview">
+              Select a station to verify assigned operator
+            </div>
+          </div>
+
+          <div id="email-login-group" class="form-group hidden">
+            <label for="login-email">Master Operator Email</label>
+            <input id="login-email" type="email" value="operator@baas.com" placeholder="operator@baas.com" autocomplete="email" />
+          </div>
+
+          <div class="form-group">
+            <label for="login-password">Station Password</label>
+            <input id="login-password" type="password" value="Operator@1234" placeholder="Enter password" required autocomplete="current-password" />
+          </div>
+          <div id="login-error" class="alert-inline hidden"></div>
+          <button id="login-submit" type="submit" class="btn btn-primary btn-full btn-lg">
+            Sign In to Station
+          </button>
+        </form>
+
+        <div class="login-demo-hint">
+          <span class="hint-label">Demo Station Password</span>
+          <div class="hint-row">
+            <code>Operator@1234</code>
+            <button type="button" id="fill-demo-btn" class="btn-link">Auto-fill</button>
+          </div>
+          <div class="login-mode-row">
+            <button type="button" id="toggle-login-mode-btn" class="btn-link muted-mode-btn">Use master email login instead</button>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Main Dashboard Shell -->
+  <!-- Operations Shell -->
   <div id="app-shell" class="app-shell hidden">
-    <!-- Left Navigation Sidebar -->
-    <aside class="sidebar">
+    <div id="sidebar-overlay" class="sidebar-overlay hidden"></div>
+
+    <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
         <div class="brand-badge sm">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
             <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
           </svg>
         </div>
         <div class="brand-text">
-          <span class="brand-title">VoltSwap Ops</span>
-          <span class="brand-sub">Sonitpur EV Control</span>
+          <span class="brand-title">BaaS Software</span>
+          <span id="sidebar-station-label" class="brand-sub">Sonitpur District</span>
         </div>
       </div>
 
       <nav class="sidebar-nav" id="sidebar-nav">
+        <div class="nav-section-label">OPERATIONS</div>
         <button class="nav-item active" data-view="overview">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
-          <span>Dashboard Home</span>
-        </button>
-        <button class="nav-item" data-view="rack">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h4M6 12h.01M10 12h.01M14 12h4M6 16h.01M10 16h.01M14 16h4"/></svg>
-          <span>Charging Bays</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Overview</span>
         </button>
         <button class="nav-item" data-view="swaps">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>
           <span>Bookings &amp; Swaps</span>
           <span id="nav-queue-badge" class="nav-badge hidden">0</span>
         </button>
+        <button class="nav-item" data-view="rack">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h4M6 12h.01M10 12h.01M14 12h4M6 16h.01M10 16h.01M14 16h4"/></svg>
+          <span>Charging Bays</span>
+        </button>
+
+        <div class="nav-section-label" style="margin-top:12px;">FLEET &amp; AUDIT</div>
         <button class="nav-item" data-view="batteries">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/><path d="M11 10l-2 3h3l-1 3"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/><path d="M11 10l-2 3h3l-1 3"/></svg>
           <span>Batteries</span>
         </button>
         <button class="nav-item" data-view="safety">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           <span>Safety Alerts</span>
           <span id="nav-alert-badge" class="nav-badge danger hidden">0</span>
         </button>
         <button class="nav-item" data-view="ledger">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          <span>History &amp; Earnings</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>History</span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <div class="ws-status" id="ws-status">
           <span class="pulse-dot offline" id="ws-dot"></span>
-          <span id="ws-label">Connecting WS...</span>
+          <span id="ws-label">Connecting...</span>
         </div>
 
         <div class="operator-card">
-          <div class="avatar" id="op-avatar">VP</div>
+          <div class="avatar" id="op-avatar">OP</div>
           <div class="op-meta">
             <strong id="op-name">Operator</strong>
             <span id="op-role">OPERATOR</span>
           </div>
           <button id="logout-btn" class="icon-btn" title="Sign Out" aria-label="Sign Out">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           </button>
         </div>
       </div>
     </aside>
 
-    <!-- Main Content Area -->
     <div class="main-wrap">
-      <!-- Top Control Bar -->
       <header class="topbar">
         <div class="topbar-left">
           <button id="mobile-menu-btn" class="icon-btn mobile-only" aria-label="Toggle Menu">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <div>
-            <h2 id="page-title">Station Command Overview</h2>
-            <p id="page-subtitle" class="muted-sub">Real-time battery swap network telemetry and queue operations</p>
+            <h2 id="page-title">Overview</h2>
+            <p id="page-subtitle" class="muted-sub">Sonitpur station activity, bookings &amp; bay status</p>
           </div>
         </div>
 
         <div class="topbar-right">
-          <div class="station-picker-wrap">
-            <label for="station-select" class="sr-only">Active Station</label>
-            <select id="station-select" class="station-select">
-              <option value="">All Network Stations</option>
-            </select>
+          <div id="locked-station-badge" class="locked-station-badge hidden">
+            <span class="dot dot-success"></span>
+            <span id="locked-station-name">Station</span>
           </div>
 
-          <button id="auto-tick-btn" class="btn btn-outline btn-sm" title="Automatically update charging % every 10 seconds">
+          <select id="station-select" class="station-select" aria-label="Filter Station">
+            <option value="all">All Sonitpur Stations</option>
+          </select>
+
+          <button id="auto-tick-btn" class="btn btn-outline btn-sm" title="Toggle live 5s BMS simulator ticks">
             <span class="dot-indicator" id="auto-tick-dot"></span>
-            <span>Auto Charge</span>
+            <span>Auto Sim</span>
           </button>
 
-          <button id="sim-tick-btn" class="btn btn-outline btn-sm" title="Update all battery charge and sensor readings now">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-            <span>Update Readings</span>
+          <button id="sim-tick-btn" class="btn btn-outline btn-sm" title="Run one BMS sensor update">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span>Tick</span>
           </button>
 
-          <button id="walkin-open-btn" class="btn btn-outline btn-sm">
-            <span>Walk-In Swap</span>
-          </button>
+          <button id="walkin-open-btn" class="btn btn-outline btn-sm">Walk-In Swap</button>
 
-          <button id="new-booking-btn" class="btn btn-primary btn-sm">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            <span>New Booking</span>
-          </button>
+          <button id="new-booking-btn" class="btn btn-accent btn-sm">+ New Booking</button>
 
           <button id="theme-toggle-btn" class="icon-btn" title="Toggle Dark / Light Mode" aria-label="Toggle Theme">
-            <svg id="theme-icon-sun" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-            <svg id="theme-icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg id="theme-icon-sun" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <svg id="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           </button>
         </div>
       </header>
 
-      <!-- Active View Container -->
       <main id="view-content" class="view-content"></main>
     </div>
   </div>
 
-  <!-- Slide-Over Battery Passport & Telemetry Drawer -->
+  <!-- Battery Passport Slide-Over -->
   <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
-  <aside id="battery-drawer" class="drawer hidden" aria-label="Battery Passport Details">
+  <aside id="battery-drawer" class="drawer hidden" aria-label="Battery Details">
     <div class="drawer-header">
       <div>
-        <span class="eyebrow">BATTERY PASSPORT &amp; BMS TELEMETRY</span>
+        <span class="eyebrow">BATTERY PASSPORT</span>
         <h3 id="drawer-title">BAT-0001</h3>
       </div>
       <button id="drawer-close-btn" class="icon-btn" aria-label="Close Drawer">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
     <div id="drawer-body" class="drawer-body"></div>
   </aside>
 
-  <!-- Generic Modal -->
+  <!-- Modal -->
   <div id="modal-backdrop" class="modal-backdrop hidden">
     <div class="modal-card" role="dialog" aria-modal="true">
       <div class="modal-header">
         <h3 id="modal-title">Action</h3>
         <button id="modal-close-btn" class="icon-btn" aria-label="Close Modal">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <div id="modal-body" class="modal-body"></div>
     </div>
   </div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/app.js?v=20261212c"></script>
 </body>
 </html>

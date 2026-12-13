@@ -1,5 +1,5 @@
 /**
- * VoltSwap Ops — REST & WebSocket API Client
+ * BaaS Software — REST & WebSocket API Client
  */
 
 const ACCESS_KEY = 'baas_op_access_token';
@@ -92,11 +92,27 @@ async function request(path, options = {}, retry = true) {
 }
 
 export const authApi = {
-  login: (email, password) =>
-    request('/auth/login', {
+  stationOperators: () => request('/auth/station-operators', {}, false),
+  stationLogin: async (stationId, password) => {
+    const data = await request('/auth/station-login', {
+      method: 'POST',
+      body: JSON.stringify({ station_id: Number(stationId), password }),
+    }, false);
+    if (data?.access_token) {
+      setTokens(data.access_token, data.refresh_token);
+    }
+    return data;
+  },
+  login: async (email, password) => {
+    const data = await request('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
-    }, false),
+    }, false);
+    if (data?.access_token) {
+      setTokens(data.access_token, data.refresh_token);
+    }
+    return data;
+  },
   me: () => request('/auth/me'),
   logout: async () => {
     const refresh = localStorage.getItem(REFRESH_KEY);

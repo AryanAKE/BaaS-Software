@@ -13,14 +13,14 @@ from app.core.config import settings
 if settings.DATABASE_URL.startswith("sqlite"):
     engine = create_engine(
         settings.DATABASE_URL,
-        echo=settings.DEBUG,
+        echo=False,
         connect_args={"check_same_thread": False},
         poolclass=NullPool,
     )
 else:
     engine = create_engine(
         settings.DATABASE_URL,
-        echo=settings.DEBUG,
+        echo=False,
         pool_pre_ping=True,
         # For development: reasonable pool size
         pool_size=5,

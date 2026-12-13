@@ -33,6 +33,7 @@ def get_current_user(
     user = db.get(User, user_id)
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
+    setattr(user, "_token_station_id", payload.get("station_id"))
     return user
 
 

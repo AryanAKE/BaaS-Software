@@ -205,6 +205,13 @@ export const customerApi = {
     return res.data;
   },
 
+  setPrimaryVehicle: async (vehicleId: number): Promise<Vehicle> => {
+    const res = await apiClient.patch<Vehicle>(`/api/v1/customers/me/vehicles/${vehicleId}`, {
+      is_primary: true,
+    });
+    return res.data;
+  },
+
   deleteVehicle: async (vehicleId: number): Promise<void> => {
     await apiClient.delete(`/api/v1/customers/me/vehicles/${vehicleId}`);
   },

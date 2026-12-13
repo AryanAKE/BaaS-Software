@@ -54,7 +54,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     dx: 0,
     dy: 0,
   });
-  const [useOsmFallback, setUseOsmFallback] = useState<boolean>(false);
+  const [tileMode, setTileMode] = useState<'STREET' | 'VOYAGER'>('STREET');
 
   useEffect(() => {
     const active = stations.find((s) => s.id === activeStationId) || stations[0];
@@ -110,11 +110,13 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     if (ty < 0 || ty > maxIndex) continue;
     for (let tx = minTileX; tx <= maxTileX; tx++) {
       const wrappedX = ((tx % (maxIndex + 1)) + (maxIndex + 1)) % (maxIndex + 1);
-      const url = useOsmFallback
-        ? `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${ty}.png`
-        : `https://a.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${wrappedX}/${ty}.png`;
+      const sub = ['a', 'b', 'c', 'd'][Math.abs(wrappedX + ty) % 4];
+      const url =
+        tileMode === 'STREET'
+          ? `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${wrappedX}`
+          : `https://${sub}.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${wrappedX}/${ty}@2x.png`;
       tiles.push({
-        key: `${zoom}-${wrappedX}-${ty}-${useOsmFallback ? 'osm' : 'carto'}`,
+        key: `${zoom}-${wrappedX}-${ty}-${tileMode}`,
         left: tx * TILE_SIZE - viewTopLeftX,
         top: ty * TILE_SIZE - viewTopLeftY,
         url,
@@ -131,6 +133,24 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   };
 
   const userPt = worldToScreen(userLocation.latitude, userLocation.longitude);
+  const activeStationObj = stations.find((s) => s.id === activeStationId) || stations[0] || null;
+  const activePt = activeStationObj
+    ? worldToScreen(activeStationObj.latitude, activeStationObj.longitude)
+    : null;
+  const routeSegment = useMemo(() => {
+    if (!activePt) return null;
+    const dx = activePt.x - userPt.x;
+    const dy = activePt.y - userPt.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 8) return null;
+    const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+    return {
+      left: (userPt.x + activePt.x) / 2 - length / 2,
+      top: (userPt.y + activePt.y) / 2 - 1.5,
+      width: length,
+      angleDeg,
+    };
+  }, [userPt.x, userPt.y, activePt?.x, activePt?.y]);
 
   const handleRecenter = () => {
     const target = stations.find((s) => s.id === activeStationId) || stations[0];
@@ -158,14 +178,14 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         <Text style={styles.riverLabel}>Brahmaputra River</Text>
       </View>
 
-      {/* Live OpenStreetMap / CartoDB Slippy Map Tiles */}
+      {/* Live Esri Street / CartoDB Voyager Free Slippy Map Tiles */}
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         {tiles.map((t) => (
           <Image
             key={t.key}
             source={{ uri: t.url }}
             onError={() => {
-              if (!useOsmFallback) setUseOsmFallback(true);
+              if (tileMode === 'STREET') setTileMode('VOYAGER');
             }}
             style={{
               position: 'absolute',
@@ -179,17 +199,39 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         ))}
       </View>
 
+      {/* Route Line From Driver GPS to Active Station */}
+      {routeSegment && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.routeLine,
+            {
+              left: routeSegment.left,
+              top: routeSegment.top,
+              width: routeSegment.width,
+              transform: [{ rotate: `${routeSegment.angleDeg}deg` }],
+            },
+          ]}
+        />
+      )}
+
       {/* Top-Left District Badge */}
       <View style={styles.regionPill} pointerEvents="none">
         <Ionicons name="navigate-circle" size={15} color="#16A34A" />
         <Text style={styles.regionText}>Sonitpur District, Assam</Text>
       </View>
 
-      {/* Top-Right Station Count Pill */}
-      <View style={styles.countPill} pointerEvents="none">
-        <Ionicons name="flash" size={13} color="#16A34A" />
-        <Text style={styles.countText}>{stations.length} Stations</Text>
-      </View>
+      {/* Top-Right Map Style & Station Count Pills */}
+      <TouchableOpacity
+        style={styles.countPill}
+        onPress={() => setTileMode((m) => (m === 'STREET' ? 'VOYAGER' : 'STREET'))}
+        activeOpacity={0.85}
+      >
+        <Ionicons name="layers-outline" size={13} color="#16A34A" />
+        <Text style={styles.countText}>
+          {tileMode === 'STREET' ? 'Street Map' : 'Clean Map'} • {stations.length}
+        </Text>
+      </TouchableOpacity>
 
       {/* User GPS Marker */}
       {userPt.x > -30 &&
@@ -225,16 +267,16 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
               <Ionicons
                 name="flash"
                 size={14}
-                color={isActive ? '#0F172A' : '#FFFFFF'}
+                color="#FFFFFF"
               />
-              <Text style={[styles.pinCount, isActive && { color: '#0F172A' }]}>
+              <Text style={styles.pinCount}>
                 {station.available_batteries}
               </Text>
             </View>
             <View
               style={[
                 styles.pinPointer,
-                isActive && { borderTopColor: '#84CC16' },
+                isActive && { borderTopColor: '#0F172A' },
               ]}
             />
             {isActive && (
@@ -274,7 +316,9 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       </View>
 
       <View style={styles.attribution} pointerEvents="none">
-        <Text style={styles.attributionText}>© OpenStreetMap</Text>
+        <Text style={styles.attributionText}>
+          {tileMode === 'STREET' ? '© Esri Street Map (Free)' : '© Carto / OpenStreetMap'}
+        </Text>
       </View>
     </View>
   );
@@ -282,11 +326,9 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    borderRadius: 24,
+    borderRadius: 18,
     overflow: 'hidden',
     backgroundColor: '#EAF0EC',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
     position: 'relative',
   },
   fallbackCanvas: {
@@ -435,7 +477,7 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   pinBubbleActive: {
-    backgroundColor: '#84CC16',
+    backgroundColor: '#0F172A',
     transform: [{ scale: 1.12 }],
   },
   pinCount: {
@@ -499,5 +541,12 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     color: '#475569',
     fontWeight: '600',
+  },
+  routeLine: {
+    position: 'absolute',
+    height: 3,
+    backgroundColor: 'rgba(22, 163, 74, 0.72)',
+    borderRadius: 2,
+    zIndex: 4,
   },
 });

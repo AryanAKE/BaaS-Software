@@ -1,45 +1,93 @@
-/**
- * BaaS Customer Mobile — Home Overview Tab
- * Designed for clarity, clean visual hierarchy, and first-time user ease:
- * - Top Search Bar (replaces car model/name) to search Sonitpur EV Charging & Swap Stations
- * - Clean EV Battery Status Card (SOC%, SOH%, Range)
- * - 3 Core Service Modes: Delivery (Breakdown / Disaster), Lease, Pay Per Use
- * - Nearest Sonitpur EV Charging Station Card + Interactive Map shortcut
- * - Recent Activity & Active Delivery Status
- */
-import React, { useState, useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  RefreshControl,
-  TouchableOpacity,
-  Image,
-  Linking,
-  Platform,
-  Modal,
-  TextInput,
   ActivityIndicator,
   Alert,
+  Image,
+  KeyboardAvoidingView,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Ionicons } from '@expo/vector-icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
 
 import { useAuth } from '../../src/context/AuthContext';
 import { useDashboardData } from '../../src/hooks/useDashboard';
 import {
   customerApi,
   reservationApi,
-  subscriptionApi,
   serviceRequestApi,
+  subscriptionApi,
 } from '../../src/services/api';
-import { DeliveryType, Station } from '../../src/types/api';
+import {
+  DeliveryType,
+  Plan,
+  ServiceRequest,
+  Station,
+  Vehicle,
+} from '../../src/types/api';
+import {
+  StationProfileSheet,
+  STATION_THUMBNAIL,
+} from '../../src/components/StationProfileSheet';
+
+const PALETTE = {
+  bg: '#F6F8F7',
+  surface: '#FFFFFF',
+  surfaceMuted: '#F8FAFC',
+  border: '#E2E8F0',
+  borderSubtle: '#EEF2F6',
+  text: '#0F172A',
+  textSecondary: '#475569',
+  textMuted: '#64748B',
+  primary: '#16A34A',
+  primaryDark: '#15803D',
+  primarySoft: '#F0FDF4',
+  primaryBorder: '#BBF7D0',
+  amber: '#D97706',
+  amberSoft: '#FFFBEB',
+  amberBorder: '#FDE68A',
+  danger: '#DC2626',
+  dangerSoft: '#FEF2F2',
+  dangerBorder: '#FECACA',
+};
+
+const TIME_OFFSETS = [
+  { label: 'In 15 min', minutes: 15 },
+  { label: 'In 30 min', minutes: 30 },
+  { label: 'In 1 hour', minutes: 60 },
+];
+
+function getGreeting(): string {
+  const hr = new Date().getHours();
+  if (hr < 12) return 'Good morning';
+  if (hr < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function formatShortTime(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 export default function HomeScreen() {
-  const router = useRouter();
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -53,466 +101,722 @@ export default function HomeScreen() {
     refetchAll,
   } = useDashboardData();
 
-  const { data: vehicles = [] } = useQuery({
+  const { data: vehicles = [] } = useQuery<Vehicle[]>({
     queryKey: ['myVehicles'],
     queryFn: () => customerApi.listVehicles(),
     staleTime: 30000,
   });
 
-  const { data: plans = [] } = useQuery({
+  const { data: plans = [] } = useQuery<Plan[]>({
     queryKey: ['subscriptionPlans'],
     queryFn: () => subscriptionApi.listPlans(),
     staleTime: 60000,
   });
 
-  const { data: myDeliveries = [], refetch: refetchDeliveries } = useQuery({
+  const { data: myDeliveries = [] } = useQuery<ServiceRequest[]>({
     queryKey: ['myServiceRequests'],
     queryFn: () => serviceRequestApi.listMy(),
-    staleTime: 15000,
+    staleTime: 10000,
+    refetchInterval: 10000,
   });
 
-  // Search bar state (replaces car model/name at top)
+  // UI state
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Booking modal state
+  const [profileStation, setProfileStation] = useState<Station | null>(null);
   const [reserveStation, setReserveStation] = useState<Station | null>(null);
+  const [payPerUseMode, setPayPerUseMode] = useState(false);
   const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(null);
-  const [selectedTimeOffsetMinutes, setSelectedTimeOffsetMinutes] = useState<number>(15);
-  const [isPayPerUseMode, setIsPayPerUseMode] = useState<boolean>(false);
-  const [isSubmittingReservation, setIsSubmittingReservation] = useState<boolean>(false);
+  const [selectedOffsetMin, setSelectedOffsetMin] = useState<number>(15);
+  const [bookingNotes, setBookingNotes] = useState('');
 
-  // Delivery modal state (Breakdown / Disaster)
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
   const [deliveryType, setDeliveryType] = useState<DeliveryType>('BREAKDOWN');
-  const [deliveryAddress, setDeliveryAddress] = useState('Tezpur University Gate, Napaam, Sonitpur');
-  const [deliveryPhone, setDeliveryPhone] = useState(user?.phone || '+919876543210');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryPhone, setDeliveryPhone] = useState(user?.phone || '');
   const [deliveryNotes, setDeliveryNotes] = useState('');
-  const [isSubmittingDelivery, setIsSubmittingDelivery] = useState(false);
+  const [deliveryStationId, setDeliveryStationId] = useState<number | undefined>(
+    undefined
+  );
 
-  // Lease modal state
   const [showLeaseModal, setShowLeaseModal] = useState(false);
-  const [subscribingPlanId, setSubscribingPlanId] = useState<number | null>(null);
-
-  // Pay-Per-Use modal state
   const [showPayPerUseModal, setShowPayPerUseModal] = useState(false);
 
-  const currentVehicle = vehicles[0] || null;
-  const socVal = Math.round(battery?.soc ?? 78);
-  const sohVal = Math.round(battery?.soh ?? 94);
-  const energyKwh = (battery?.capacity_kwh ?? currentVehicle?.battery_capacity_kwh ?? 2.9).toFixed(1);
-  const estRangeKm = Math.round((socVal / 100) * 90) || 64;
+  // Derived data
+  const currentVehicle = useMemo(
+    () => vehicles.find((v) => v.is_primary) || vehicles[0] || null,
+    [vehicles]
+  );
+
+  const socVal = Math.round(Number(battery?.soc ?? 78));
+  const sohVal = Math.round(Number(battery?.soh ?? 95));
+  const energyKwh = Number(
+    battery?.capacity_kwh ?? currentVehicle?.battery_capacity_kwh ?? 2.9
+  ).toFixed(1);
+  const estRangeKm = Math.max(8, Math.round(socVal * 1.15));
 
   const matchingStations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    return stations.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        s.address.toLowerCase().includes(q) ||
-        s.city.toLowerCase().includes(q) ||
-        (s.operator_name && s.operator_name.toLowerCase().includes(q))
-    );
-  }, [stations, searchQuery]);
+    return stations
+      .filter((s) =>
+        [s.name, s.address, s.city, s.operator_name]
+          .filter(Boolean)
+          .some((field) => String(field).toLowerCase().includes(q))
+      )
+      .slice(0, 5);
+  }, [searchQuery, stations]);
 
-  const nearestStation: Station | null = stations[0] || null;
-  const activeBooking = reservations.find(
-    (r) => r.status === 'CONFIRMED' || r.status === 'CHECKED_IN' || r.status === 'PENDING'
+  const nearestStation = stations[0] || null;
+
+  const activeBooking = useMemo(
+    () =>
+      reservations.find((r) =>
+        ['CONFIRMED', 'CHECKED_IN', 'PENDING'].includes(r.status)
+      ) || null,
+    [reservations]
   );
-  const activeDelivery = myDeliveries.find((d) => d.status === 'PENDING' || d.status === 'DISPATCHED');
-  const leasePlans = plans.filter((p) => p.billing_cycle !== 'PAY_PER_SWAP');
-  const latestSwap = swaps[0];
 
-  const handleCancelActiveBooking = async (bookingId: number) => {
-    try {
-      await reservationApi.cancelReservation(bookingId);
-      queryClient.invalidateQueries({ queryKey: ['myReservations'] });
-      queryClient.invalidateQueries({ queryKey: ['myReservationsActivity'] });
-      queryClient.invalidateQueries({ queryKey: ['stations'] });
-      queryClient.invalidateQueries({ queryKey: ['stationsList'] });
-      Alert.alert('Booking Cancelled', 'Your slot has been released.');
-    } catch (err: any) {
-      Alert.alert('Cancel Failed', err?.response?.data?.detail || 'Could not cancel booking.');
+  const activeDelivery = useMemo(
+    () =>
+      myDeliveries.find((d) =>
+        ['PENDING', 'DISPATCHED'].includes(d.status)
+      ) || null,
+    [myDeliveries]
+  );
+
+  const leasePlans = useMemo(
+    () => plans.filter((p) => p.billing_cycle !== 'PAY_PER_SWAP'),
+    [plans]
+  );
+
+  const recentItem = useMemo(() => {
+    if (swaps.length > 0) {
+      const s = swaps[0];
+      return {
+        title: `Swap completed${s.station_name ? ` at ${s.station_name}` : ''}`,
+        subtitle: `${formatShortTime(s.swap_completed_at || s.created_at)} • ₹${Math.round(
+          Number(s.amount_charged || 0)
+        )}`,
+        icon: 'swap-horizontal' as const,
+      };
     }
+    if (reservations.length > 0) {
+      const r = reservations[0];
+      return {
+        title: `${r.station_name || 'Station'} booking`,
+        subtitle: `${formatShortTime(r.scheduled_time)} • ${r.status}`,
+        icon: 'calendar-outline' as const,
+      };
+    }
+    return null;
+  }, [swaps, reservations]);
+
+  // Mutations
+  const invalidateAllBookingQueries = async () => {
+    await Promise.allSettled([
+      queryClient.invalidateQueries({ queryKey: ['myReservations'] }),
+      queryClient.invalidateQueries({ queryKey: ['myReservationsActivity'] }),
+      queryClient.invalidateQueries({ queryKey: ['reservations'] }),
+      queryClient.invalidateQueries({ queryKey: ['stations'] }),
+      queryClient.invalidateQueries({ queryKey: ['stationsList'] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+    ]);
   };
 
-  const openDirections = (station: Station) => {
-    const label = encodeURIComponent(station.name);
-    const url =
-      Platform.select({
-        ios: `maps:0,0?q=${label}@${station.latitude},${station.longitude}`,
-        android: `geo:0,0?q=${station.latitude},${station.longitude}(${label})`,
-      }) || `https://www.google.com/maps/dir/?api=1&destination=${station.latitude},${station.longitude}`;
-    Linking.openURL(url).catch(() => {
-      Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${station.latitude},${station.longitude}`);
-    });
-  };
-
-  const handleOpenReserve = (station: Station, payPerUse = false) => {
-    setIsPayPerUseMode(payPerUse);
-    setReserveStation(station);
-    if (vehicles.length > 0 && !selectedVehicleId) {
-      setSelectedVehicleId(vehicles[0].id);
-    }
-  };
-
-  const handleConfirmReservation = async () => {
-    if (!reserveStation) return;
-    const vid = selectedVehicleId || vehicles[0]?.id;
-    if (!vid) {
-      Alert.alert('Vehicle Required', 'Please add a vehicle in Account tab before booking.');
-      return;
-    }
-
-    try {
-      setIsSubmittingReservation(true);
+  const reserveMutation = useMutation({
+    mutationFn: async () => {
+      if (!reserveStation) throw new Error('Select a station first.');
+      const vid = selectedVehicleId ?? currentVehicle?.id;
+      if (!vid) {
+        throw new Error('Please add a vehicle in your Account tab first.');
+      }
+      const scheduledTime = new Date(
+        Date.now() + selectedOffsetMin * 60000
+      ).toISOString();
       const created = await reservationApi.createReservation({
         station_id: reserveStation.id,
         vehicle_id: vid,
-        scheduled_time: new Date(Date.now() + selectedTimeOffsetMinutes * 60000).toISOString(),
-        notes: isPayPerUseMode ? 'Pay-Per-Use Charging/Swap Session' : undefined,
+        scheduled_time: scheduledTime,
+        notes:
+          bookingNotes.trim() ||
+          (payPerUseMode ? 'Pay-Per-Use swap booking' : 'Mobile slot booking'),
       });
-
-      if (isPayPerUseMode && created.price_amount > 0) {
-        try {
-          await subscriptionApi.payPerSwap(created.id);
-        } catch {
-          // Reservation stays confirmed even if simulated payment skipped
-        }
+      if (payPerUseMode) {
+        await subscriptionApi.payPerSwap(created.id);
       }
-
-      queryClient.invalidateQueries({ queryKey: ['myReservations'] });
-      queryClient.invalidateQueries({ queryKey: ['myReservationsActivity'] });
-      queryClient.invalidateQueries({ queryKey: ['reservations'] });
-      queryClient.invalidateQueries({ queryKey: ['stations'] });
-      queryClient.invalidateQueries({ queryKey: ['stationsList'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-
+      return created;
+    },
+    onSuccess: async () => {
+      await invalidateAllBookingQueries();
+      setReserveStation(null);
+      setBookingNotes('');
       Alert.alert(
-        isPayPerUseMode ? 'Pay-Per-Use Booked!' : 'EV Slot Reserved!',
-        `Slot held at ${reserveStation.name} (${selectedTimeOffsetMinutes} min arrival window).`,
-        [{ text: 'Done', onPress: () => setReserveStation(null) }]
+        'Slot Reserved',
+        payPerUseMode
+          ? 'Your pay-per-use swap slot is booked and paid.'
+          : 'Your EV battery slot has been reserved.'
       );
-    } catch (err: any) {
-      Alert.alert('Booking Failed', err?.response?.data?.detail || 'Unable to book slot.');
-    } finally {
-      setIsSubmittingReservation(false);
-    }
-  };
+    },
+    onError: (err: any) => {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.message ||
+        'Could not complete booking.';
+      Alert.alert('Booking Failed', String(msg));
+    },
+  });
 
-  const handleSubmitDelivery = async () => {
-    if (!deliveryAddress.trim()) {
-      Alert.alert('Location Required', 'Enter your landmark or breakdown location in Sonitpur.');
-      return;
-    }
-    try {
-      setIsSubmittingDelivery(true);
-      const created = await serviceRequestApi.create({
+  const cancelBookingMutation = useMutation({
+    mutationFn: (bookingId: number) => reservationApi.cancelReservation(bookingId),
+    onSuccess: async () => {
+      await invalidateAllBookingQueries();
+      Alert.alert('Cancelled', 'Reservation cancelled.');
+    },
+    onError: (err: any) => {
+      Alert.alert(
+        'Error',
+        err?.response?.data?.detail || 'Could not cancel booking.'
+      );
+    },
+  });
+
+  const deliveryMutation = useMutation({
+    mutationFn: () =>
+      serviceRequestApi.create({
         vehicle_id: currentVehicle?.id,
-        station_id: nearestStation?.id,
+        station_id: deliveryStationId ?? nearestStation?.id,
         request_type: deliveryType,
         location_address: deliveryAddress.trim(),
-        contact_phone: deliveryPhone.trim() || undefined,
+        contact_phone: deliveryPhone.trim() || user?.phone || undefined,
         notes: deliveryNotes.trim() || undefined,
-      });
-      await refetchDeliveries();
+      }),
+    onSuccess: async () => {
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: ['myServiceRequests'] }),
+        queryClient.invalidateQueries({ queryKey: ['myServiceRequestsActivity'] }),
+      ]);
       setShowDeliveryModal(false);
+      setDeliveryAddress('');
       setDeliveryNotes('');
       Alert.alert(
-        'Emergency Van Requested!',
-        `${deliveryType === 'DISASTER_EMERGENCY' ? 'Priority Disaster Relief' : 'Breakdown'} unit dispatched from ${created.station_name || 'nearest Sonitpur hub'} (ETA ~${created.estimated_eta_minutes} min).`
+        'Dispatch Requested',
+        'A mobile battery rescue team in Sonitpur has been notified.'
       );
-    } catch (err: any) {
-      Alert.alert('Request Failed', err?.response?.data?.detail || 'Could not submit delivery request.');
-    } finally {
-      setIsSubmittingDelivery(false);
-    }
+    },
+    onError: (err: any) => {
+      Alert.alert(
+        'Request Failed',
+        err?.response?.data?.detail || 'Could not submit delivery request.'
+      );
+    },
+  });
+
+  const cancelDeliveryMutation = useMutation({
+    mutationFn: (id: number) => serviceRequestApi.cancel(id),
+    onSuccess: async () => {
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: ['myServiceRequests'] }),
+        queryClient.invalidateQueries({ queryKey: ['myServiceRequestsActivity'] }),
+      ]);
+    },
+  });
+
+  const subscribeMutation = useMutation({
+    mutationFn: (planId: number) =>
+      subscriptionApi.subscribe({ plan_id: planId }),
+    onSuccess: async (_tx, planId) => {
+      const picked = leasePlans.find((p) => p.id === planId);
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: ['mySubscription'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+      ]);
+      setShowLeaseModal(false);
+      Alert.alert(
+        'Lease Activated',
+        `${picked?.name || 'Subscription'} is now active on your account.`
+      );
+    },
+    onError: (err: any) => {
+      Alert.alert(
+        'Subscription Failed',
+        err?.response?.data?.detail || 'Unable to activate lease plan.'
+      );
+    },
+  });
+
+  // Handlers
+  const openDirections = (station: Station) => {
+    const url = `https://www.google.com/maps/search/?api=1&query=${station.latitude},${station.longitude}`;
+    Linking.openURL(url).catch(() =>
+      Alert.alert('Map Unavailable', 'Unable to open maps on this device.')
+    );
   };
 
-  const handleSubscribeLease = async (planId: number, planName: string) => {
-    try {
-      setSubscribingPlanId(planId);
-      await subscriptionApi.subscribe({ plan_id: planId });
-      await refetchAll();
-      queryClient.invalidateQueries({ queryKey: ['mySubscription'] });
-      setShowLeaseModal(false);
-      Alert.alert('Lease Activated', `You are now subscribed to ${planName}.`);
-    } catch (err: any) {
-      Alert.alert('Lease Activation Failed', err?.response?.data?.detail || 'Could not activate lease plan.');
-    } finally {
-      setSubscribingPlanId(null);
-    }
+  const handleOpenReserve = (station: Station, payPerUse: boolean) => {
+    setPayPerUseMode(payPerUse);
+    setSelectedVehicleId(currentVehicle?.id ?? null);
+    setSelectedOffsetMin(15);
+    setBookingNotes('');
+    setReserveStation(station);
   };
+
+  const handleConfirmReservation = () => {
+    reserveMutation.mutate();
+  };
+
+  const handleCancelActiveBooking = (bookingId: number) => {
+    Alert.alert('Cancel Booking?', 'Release your reserved slot at the station?', [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Cancel Slot',
+        style: 'destructive',
+        onPress: () => cancelBookingMutation.mutate(bookingId),
+      },
+    ]);
+  };
+
+  const handleSubmitDelivery = () => {
+    if (!deliveryAddress.trim()) {
+      Alert.alert('Location Required', 'Enter your roadside location or landmark.');
+      return;
+    }
+    deliveryMutation.mutate();
+  };
+
+  const handleSubscribeLease = (planId: number, planName: string) => {
+    Alert.alert('Confirm Lease Plan', `Activate "${planName}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Activate',
+        onPress: () => subscribeMutation.mutate(planId),
+      },
+    ]);
+  };
+
+  const onRefresh = async () => {
+    await Promise.allSettled([
+      refetchAll(),
+      queryClient.invalidateQueries({ queryKey: ['myVehicles'] }),
+      queryClient.invalidateQueries({ queryKey: ['myServiceRequests'] }),
+    ]);
+  };
+
+  const firstName = (user?.full_name || 'Driver').split(' ')[0];
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
-            onRefresh={() => {
-              refetchAll();
-              refetchDeliveries();
-            }}
-            tintColor="#16A34A"
-            colors={['#16A34A']}
+            onRefresh={onRefresh}
+            tintColor={PALETTE.primary}
           />
         }
       >
-        {/* ── 1. Top Search Bar (replaces car model/name) + Bell ────────── */}
-        <View style={styles.topSearchHeader}>
-          <View style={styles.searchBarBox}>
-            <Ionicons name="search" size={18} color="#16A34A" style={{ marginRight: 8 }} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search EV charging or swap stations..."
-              placeholderTextColor="#64748B"
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')} activeOpacity={0.7}>
-                <Ionicons name="close-circle" size={18} color="#94A3B8" />
-              </TouchableOpacity>
-            )}
+        {/* Top Greeting Header */}
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.greetingText}>
+              {getGreeting()}, {firstName}
+            </Text>
+            <Text style={styles.networkSub}>Sonitpur EV Power Network</Text>
           </View>
-
           <TouchableOpacity
-            style={styles.bellBtn}
+            style={styles.bellButton}
             onPress={() => router.push('/(tabs)/activity')}
             activeOpacity={0.75}
           >
-            <Ionicons name="notifications-outline" size={21} color="#0F172A" />
-            <View style={styles.redDot} />
+            <Ionicons
+              name="notifications-outline"
+              size={20}
+              color={PALETTE.text}
+            />
+            {(activeBooking || activeDelivery) && <View style={styles.bellDot} />}
           </TouchableOpacity>
         </View>
 
-        {/* Live Search Results Dropdown when typing on Home */}
-        {searchQuery.trim().length > 0 && (
-          <View style={styles.searchResultsCard}>
-            <View style={styles.searchResultsHead}>
-              <Text style={styles.searchResultsTitle}>
-                Matching Sonitpur EV Stations ({matchingStations.length})
-              </Text>
-              <TouchableOpacity onPress={() => router.push('/(tabs)/stations')}>
-                <Text style={styles.linkText}>Open Map</Text>
+        {/* Station Search Bar */}
+        <View style={styles.searchWrap}>
+          <View style={styles.searchBox}>
+            <Ionicons
+              name="search-outline"
+              size={18}
+              color={PALETTE.textMuted}
+            />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search charging or swap hubs in Sonitpur..."
+              placeholderTextColor={PALETTE.textMuted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              returnKeyType="search"
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <Ionicons
+                  name="close-circle"
+                  size={18}
+                  color={PALETTE.textMuted}
+                />
               </TouchableOpacity>
-            </View>
-            {matchingStations.length > 0 ? (
-              matchingStations.slice(0, 4).map((st) => (
+            )}
+          </View>
+
+          {matchingStations.length > 0 && (
+            <View style={styles.searchResultsCard}>
+              {matchingStations.map((st, idx) => (
                 <TouchableOpacity
                   key={st.id}
-                  style={styles.searchResultRow}
-                  onPress={() => handleOpenReserve(st, false)}
-                  activeOpacity={0.8}
+                  style={[
+                    styles.searchResultRow,
+                    idx > 0 && styles.searchResultDivider,
+                  ]}
+                  onPress={() => {
+                    setSearchQuery('');
+                    setProfileStation(st);
+                  }}
                 >
-                  <View style={{ flex: 1, marginRight: 10 }}>
-                    <Text style={styles.searchResultName} numberOfLines={1}>
+                  <View style={styles.searchResultIcon}>
+                    <Ionicons
+                      name="flash"
+                      size={15}
+                      color={PALETTE.primary}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.searchResultTitle} numberOfLines={1}>
                       {st.name}
                     </Text>
                     <Text style={styles.searchResultSub} numberOfLines={1}>
-                      {st.address}, {st.city} • {st.available_batteries} ready
+                      {st.address}
                     </Text>
                   </View>
-                  <View style={styles.miniBookBtn}>
-                    <Text style={styles.miniBookText}>Book</Text>
+                  <View style={styles.readyBadge}>
+                    <Text style={styles.readyBadgeText}>
+                      {st.available_batteries} ready
+                    </Text>
                   </View>
                 </TouchableOpacity>
-              ))
-            ) : (
-              <Text style={styles.emptySearchText}>
-                No station matched "{searchQuery}". Try Tezpur, Dekargaon, Bihaguri, or Balipara.
-              </Text>
-            )}
-          </View>
-        )}
+              ))}
+            </View>
+          )}
+        </View>
 
-        {/* Active Booking Banner (from User or Operator) */}
+        {/* Active Booking Banner */}
         {activeBooking && (
-          <View style={styles.activeBookingBanner}>
-            <View style={styles.bookingBadgeIcon}>
-              <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-            </View>
-            <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={styles.bookingBannerTitle}>
-                Active Booking #{activeBooking.id} • {activeBooking.status.replace(/_/g, ' ')}
+          <View style={styles.activeBanner}>
+            <View style={styles.activeBannerTop}>
+              <View style={styles.activeStatusChip}>
+                <View style={styles.activePulseDot} />
+                <Text style={styles.activeStatusText}>
+                  {activeBooking.status.replace(/_/g, ' ')}
+                </Text>
+              </View>
+              <Text style={styles.activeTimeText}>
+                {formatShortTime(activeBooking.scheduled_time)}
               </Text>
-              <Text style={styles.bookingBannerSub} numberOfLines={1}>
-                {activeBooking.station_name || `Station #${activeBooking.station_id}`} • {activeBooking.vehicle_license_plate || 'EV'}
-              </Text>
             </View>
-            {activeBooking.status !== 'CHECKED_IN' && (
+            <View style={styles.activeBannerBody}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.activeBannerTitle}>
+                  {activeBooking.station_name || `Station #${activeBooking.station_id}`}
+                </Text>
+                <Text style={styles.activeBannerSub}>
+                  {activeBooking.vehicle_make
+                    ? `${activeBooking.vehicle_make} ${activeBooking.vehicle_model} • ${activeBooking.vehicle_license_plate}`
+                    : `Booking #${activeBooking.id}`}
+                </Text>
+              </View>
               <TouchableOpacity
-                style={styles.bookingCancelBtn}
+                style={styles.bannerCancelBtn}
                 onPress={() => handleCancelActiveBooking(activeBooking.id)}
               >
-                <Text style={styles.bookingCancelText}>Cancel</Text>
+                <Text style={styles.bannerCancelText}>Cancel</Text>
               </TouchableOpacity>
-            )}
+            </View>
           </View>
         )}
 
-        {/* Active Emergency Delivery Status Banner (if any) */}
+        {/* Active Emergency Delivery Tracker (Fast-Delivery App Model) */}
         {activeDelivery && (
-          <View style={styles.activeDeliveryBanner}>
-            <View style={styles.deliveryPulseBadge}>
-              <Ionicons name="warning" size={16} color="#FFFFFF" />
+          <TouchableOpacity
+            style={styles.deliveryBanner}
+            onPress={() => router.push('/(tabs)/activity')}
+            activeOpacity={0.9}
+          >
+            <View style={styles.activeBannerTop}>
+              <View style={styles.deliveryChip}>
+                <Ionicons name="bicycle" size={14} color={PALETTE.amber} />
+                <Text style={styles.deliveryChipText}>
+                  {activeDelivery.request_type === 'DISASTER_EMERGENCY'
+                    ? 'DISASTER RESCUE'
+                    : 'ROADSIDE DELIVERY'}{' '}
+                  • {activeDelivery.status}
+                </Text>
+              </View>
+              <View style={styles.etaBadge}>
+                <Text style={styles.etaBadgeText}>
+                  ~{activeDelivery.estimated_eta_minutes} min ETA
+                </Text>
+              </View>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.deliveryBannerTitle}>
-                {activeDelivery.request_type === 'DISASTER_EMERGENCY' ? 'Disaster Relief' : 'Breakdown'} Delivery • {activeDelivery.status}
-              </Text>
-              <Text style={styles.deliveryBannerSub} numberOfLines={1}>
-                {activeDelivery.location_address} • ETA ~{activeDelivery.estimated_eta_minutes} min
+
+            <View style={styles.activeBannerBody}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.activeBannerTitle} numberOfLines={1}>
+                  {activeDelivery.location_address}
+                </Text>
+                <Text style={styles.activeBannerSub}>
+                  Hub: {activeDelivery.station_name || 'Nearest Sonitpur Dispatch'} •{' '}
+                  {activeDelivery.fee_inr > 0
+                    ? `₹${Math.round(activeDelivery.fee_inr)}`
+                    : 'FREE'}
+                </Text>
+              </View>
+              {activeDelivery.status === 'PENDING' && (
+                <TouchableOpacity
+                  style={styles.bannerCancelBtn}
+                  onPress={() => cancelDeliveryMutation.mutate(activeDelivery.id)}
+                >
+                  <Text style={styles.bannerCancelText}>Cancel</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* Fast-Delivery 3-Step Live Progress */}
+            <View style={styles.fastDeliverySteps}>
+              <View style={styles.fastStepItem}>
+                <View style={[styles.fastStepDot, styles.fastStepDotDone]} />
+                <Text style={styles.fastStepDone}>Confirmed</Text>
+              </View>
+              <View
+                style={[
+                  styles.fastStepLine,
+                  activeDelivery.status === 'DISPATCHED' && styles.fastStepLineDone,
+                ]}
+              />
+              <View style={styles.fastStepItem}>
+                <View
+                  style={[
+                    styles.fastStepDot,
+                    activeDelivery.status === 'DISPATCHED' && styles.fastStepDotActive,
+                  ]}
+                />
+                <Text
+                  style={
+                    activeDelivery.status === 'DISPATCHED'
+                      ? styles.fastStepActive
+                      : styles.fastStepIdle
+                  }
+                >
+                  Van En Route
+                </Text>
+              </View>
+              <View style={styles.fastStepLine} />
+              <View style={styles.fastStepItem}>
+                <View style={styles.fastStepDot} />
+                <Text style={styles.fastStepIdle}>Delivered</Text>
+              </View>
+            </View>
+
+            <View style={styles.deliveryTrackerFooter}>
+              <Text style={styles.deliveryTrackerLink}>
+                View full delivery tracker in Activity →
               </Text>
             </View>
-          </View>
+          </TouchableOpacity>
         )}
 
-        {/* ── 2. Clean EV Battery Hero Card ────────────────────────────── */}
+        {/* Hero EV Status Card */}
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
-            <View style={styles.regionChip}>
-              <Ionicons name="location" size={13} color="#16A34A" />
-              <Text style={styles.regionChipText}>Sonitpur District, Assam</Text>
-            </View>
             <TouchableOpacity
-              style={styles.healthChip}
-              onPress={() => router.push('/(tabs)/battery')}
+              style={styles.vehiclePill}
+              onPress={() => router.push('/(tabs)/account')}
               activeOpacity={0.75}
             >
-              <Ionicons name="shield-checkmark" size={13} color="#15803D" />
-              <Text style={styles.healthChipText}>Health {sohVal}%</Text>
+              <Ionicons
+                name="car-sport-outline"
+                size={15}
+                color={PALETTE.text}
+              />
+              <Text style={styles.vehiclePillText} numberOfLines={1}>
+                {currentVehicle
+                  ? `${currentVehicle.make} ${currentVehicle.model} • ${currentVehicle.license_plate}`
+                  : 'Add EV in Account'}
+              </Text>
             </TouchableOpacity>
+
+            <View style={styles.healthPill}>
+              <View style={styles.healthDot} />
+              <Text style={styles.healthPillText}>SOH {sohVal}%</Text>
+            </View>
           </View>
 
-          <View style={styles.heroBodyRow}>
-            <View style={styles.heroMetricsCol}>
-              <Text style={styles.heroSocNumber}>{socVal}%</Text>
-              <Text style={styles.heroSocLabel}>Current EV Charge</Text>
+          <View style={styles.heroBody}>
+            <View style={styles.heroLeft}>
+              <Text style={styles.socReadout}>{socVal}%</Text>
+              <Text style={styles.socLabel}>Battery Charge</Text>
 
-              <View style={styles.socProgressTrack}>
-                <View style={[styles.socProgressFill, { width: `${Math.min(100, Math.max(8, socVal))}%` }]} />
+              <View style={styles.socTrack}>
+                <View
+                  style={[
+                    styles.socFill,
+                    {
+                      width: `${Math.max(4, Math.min(100, socVal))}%`,
+                      backgroundColor:
+                        socVal <= 20 ? PALETTE.danger : PALETTE.primary,
+                    },
+                  ]}
+                />
               </View>
 
-              <View style={styles.heroMiniStats}>
-                <View style={styles.miniStatItem}>
-                  <Ionicons name="speedometer-outline" size={15} color="#16A34A" />
-                  <Text style={styles.miniStatText}>{estRangeKm} km range</Text>
+              <View style={styles.heroStatsRow}>
+                <View style={styles.heroStatItem}>
+                  <Text style={styles.heroStatVal}>{estRangeKm} km</Text>
+                  <Text style={styles.heroStatLbl}>Est. Range</Text>
                 </View>
-                <View style={styles.miniStatItem}>
-                  <Ionicons name="flash-outline" size={15} color="#16A34A" />
-                  <Text style={styles.miniStatText}>{energyKwh} kWh</Text>
+                <View style={styles.heroStatDivider} />
+                <View style={styles.heroStatItem}>
+                  <Text style={styles.heroStatVal}>{energyKwh} kWh</Text>
+                  <Text style={styles.heroStatLbl}>Pack Cap.</Text>
                 </View>
               </View>
             </View>
 
-            <Image
-              source={require('../../assets/car.png')}
-              style={styles.carHeroImage}
-              resizeMode="contain"
-            />
+            <View style={styles.heroCarStage}>
+              <Image
+                source={require('../../assets/car.png')}
+                style={styles.carImage}
+                resizeMode="contain"
+              />
+            </View>
           </View>
         </View>
 
-        {/* ── 3. Service Modes (Delivery, Lease, Pay Per Use) ──────────── */}
+        {/* EV Power Services */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>EV Power Services</Text>
-          <Text style={styles.sectionHint}>Choose how you want to charge</Text>
+          <Text style={styles.sectionTitle}>EV Services</Text>
+          {subscription?.is_active && (
+            <View style={styles.subBadge}>
+              <Text style={styles.subBadgeText}>{subscription.plan_name}</Text>
+            </View>
+          )}
         </View>
 
-        <View style={styles.serviceGrid}>
-          {/* Mode 1: Delivery (Breakdown / Disaster) */}
+        <View style={styles.servicesGrid}>
           <TouchableOpacity
-            style={[styles.serviceCard, styles.serviceDelivery]}
-            onPress={() => setShowDeliveryModal(true)}
-            activeOpacity={0.85}
+            style={styles.serviceCard}
+            onPress={() => {
+              setDeliveryPhone(user?.phone || '');
+              setShowDeliveryModal(true);
+            }}
+            activeOpacity={0.8}
           >
-            <View style={[styles.serviceIconCircle, { backgroundColor: '#FEE2E2' }]}>
-              <MaterialCommunityIcons name="truck-fast-outline" size={22} color="#DC2626" />
+            <View style={[styles.serviceIconBox, { backgroundColor: PALETTE.amberSoft }]}>
+              <Ionicons name="medkit-outline" size={20} color={PALETTE.amber} />
             </View>
             <Text style={styles.serviceTitle}>Delivery</Text>
-            <Text style={styles.serviceSub}>Breakdown / Disaster Help</Text>
+            <Text style={styles.serviceSub}>Breakdown &amp; SOS</Text>
           </TouchableOpacity>
 
-          {/* Mode 2: Lease */}
           <TouchableOpacity
-            style={[styles.serviceCard, styles.serviceLease]}
+            style={styles.serviceCard}
             onPress={() => setShowLeaseModal(true)}
-            activeOpacity={0.85}
+            activeOpacity={0.8}
           >
-            <View style={[styles.serviceIconCircle, { backgroundColor: '#DCFCE7' }]}>
-              <Ionicons name="calendar-outline" size={21} color="#16A34A" />
+            <View style={[styles.serviceIconBox, { backgroundColor: PALETTE.primarySoft }]}>
+              <Ionicons name="repeat-outline" size={20} color={PALETTE.primary} />
             </View>
             <Text style={styles.serviceTitle}>Lease</Text>
             <Text style={styles.serviceSub}>
-              {subscription?.is_active ? subscription.plan_name : 'Monthly / Annual Plans'}
+              {subscription?.is_active ? 'Active Plan' : 'Monthly Plans'}
             </Text>
           </TouchableOpacity>
 
-          {/* Mode 3: Pay Per Use */}
           <TouchableOpacity
-            style={[styles.serviceCard, styles.servicePayUse]}
+            style={styles.serviceCard}
             onPress={() => setShowPayPerUseModal(true)}
-            activeOpacity={0.85}
+            activeOpacity={0.8}
           >
-            <View style={[styles.serviceIconCircle, { backgroundColor: '#DBEAFE' }]}>
-              <Ionicons name="card-outline" size={21} color="#2563EB" />
+            <View style={[styles.serviceIconBox, { backgroundColor: '#EFF6FF' }]}>
+              <Ionicons name="flash-outline" size={20} color="#2563EB" />
             </View>
             <Text style={styles.serviceTitle}>Pay Per Use</Text>
-            <Text style={styles.serviceSub}>₹80 / Session Instant</Text>
+            <Text style={styles.serviceSub}>Instant Swap</Text>
           </TouchableOpacity>
         </View>
 
-        {/* ── 4. Nearest Sonitpur EV Charging Station ──────────────────── */}
+        {/* Nearest Station */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Nearest EV Station</Text>
-          <TouchableOpacity onPress={() => router.push('/(tabs)/stations')} activeOpacity={0.75}>
-            <Text style={styles.linkText}>Open Live Map →</Text>
+          <Text style={styles.sectionTitle}>Nearest Sonitpur Hub</Text>
+          <TouchableOpacity onPress={() => router.push('/(tabs)/stations')}>
+            <Text style={styles.sectionLink}>View Map</Text>
           </TouchableOpacity>
         </View>
 
         {nearestStation ? (
           <View style={styles.stationCard}>
-            <View style={styles.stationTopRow}>
-              <View style={{ flex: 1, marginRight: 10 }}>
+            <TouchableOpacity
+              style={styles.stationTop}
+              onPress={() => setProfileStation(nearestStation)}
+              activeOpacity={0.8}
+            >
+              <Image
+                source={STATION_THUMBNAIL}
+                style={{
+                  width: 50,
+                  height: 50,
+                  borderRadius: 13,
+                  marginRight: 11,
+                  backgroundColor: PALETTE.surfaceMuted,
+                }}
+                resizeMode="cover"
+              />
+              <View style={{ flex: 1, paddingRight: 10 }}>
                 <Text style={styles.stationName} numberOfLines={1}>
                   {nearestStation.name}
                 </Text>
-                <Text style={styles.stationAddress} numberOfLines={1}>
-                  {nearestStation.address}, {nearestStation.city}
+                <Text style={styles.stationAddr} numberOfLines={1}>
+                  {nearestStation.address}
                 </Text>
               </View>
-              <View style={styles.readyPill}>
-                <View style={styles.readyDot} />
-                <Text style={styles.readyPillText}>
-                  {nearestStation.available_batteries} Ready
+              <View style={styles.readyBadge}>
+                <Text style={styles.readyBadgeText}>
+                  {nearestStation.available_batteries}/{nearestStation.total_slots} Ready
                 </Text>
               </View>
-            </View>
+            </TouchableOpacity>
 
             <View style={styles.stationMetaRow}>
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={14}
+                color={PALETTE.textMuted}
+              />
               <Text style={styles.stationMetaText}>
-                {nearestStation.charging_batteries} Charging • {nearestStation.total_slots} Total Bays
+                {nearestStation.operator_name || 'Assam EV Grid Operator'} •{' '}
+                {nearestStation.charging_batteries} charging
               </Text>
-              {nearestStation.operator_name ? (
-                <Text style={styles.stationMetaText}>Operator: {nearestStation.operator_name}</Text>
-              ) : null}
             </View>
 
-            <View style={styles.stationBtnRow}>
+            <View style={styles.stationActions}>
               <TouchableOpacity
-                style={styles.outlineBtn}
+                style={styles.secondaryBtn}
                 onPress={() => openDirections(nearestStation)}
                 activeOpacity={0.8}
               >
-                <Ionicons name="navigate-outline" size={16} color="#0F172A" />
-                <Text style={styles.outlineBtnText}>Directions</Text>
+                <Ionicons
+                  name="navigate-outline"
+                  size={16}
+                  color={PALETTE.text}
+                />
+                <Text style={styles.secondaryBtnText}>Directions</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -520,693 +824,1263 @@ export default function HomeScreen() {
                 onPress={() => handleOpenReserve(nearestStation, false)}
                 activeOpacity={0.85}
               >
-                <Ionicons name="flash" size={16} color="#0F172A" />
-                <Text style={styles.primaryBtnText}>Book EV Slot</Text>
+                <Ionicons name="flash" size={16} color="#FFFFFF" />
+                <Text style={styles.primaryBtnText}>Book Slot</Text>
               </TouchableOpacity>
             </View>
           </View>
-        ) : null}
+        ) : (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>
+              Loading Sonitpur stations from server...
+            </Text>
+          </View>
+        )}
 
-        {/* ── 5. Recent Activity ───────────────────────────────────────── */}
+        {/* Recent Activity */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Recent Activity</Text>
-          <TouchableOpacity onPress={() => router.push('/(tabs)/activity')} activeOpacity={0.75}>
-            <Text style={styles.linkText}>See All →</Text>
+          <TouchableOpacity onPress={() => router.push('/(tabs)/activity')}>
+            <Text style={styles.sectionLink}>See All</Text>
           </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
-          style={styles.activityRowCard}
-          onPress={() => router.push('/(tabs)/activity')}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="time-outline" size={20} color="#16A34A" />
-          <Text style={styles.activityRowText} numberOfLines={1}>
-            {latestSwap
-              ? `Last session at ${latestSwap.station_name || 'EV Hub'} • ${latestSwap.battery_given_soc ?? 100}% SOC`
-              : 'Tap to view your bookings, deliveries & receipts'}
-          </Text>
-          <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-        </TouchableOpacity>
+        {recentItem ? (
+          <TouchableOpacity
+            style={styles.activityCard}
+            onPress={() => router.push('/(tabs)/activity')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.activityIcon}>
+              <Ionicons
+                name={recentItem.icon}
+                size={18}
+                color={PALETTE.primary}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.activityTitle} numberOfLines={1}>
+                {recentItem.title}
+              </Text>
+              <Text style={styles.activitySub}>{recentItem.subtitle}</Text>
+            </View>
+            <Ionicons
+              name="chevron-forward"
+              size={18}
+              color={PALETTE.textMuted}
+            />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>
+              No recent swaps or bookings yet.
+            </Text>
+          </View>
+        )}
       </ScrollView>
 
-      {/* ── MODAL 1: BOOK EV STATION / PAY PER USE ───────────────────── */}
+      {/* Station Profile Sheet */}
+      <StationProfileSheet
+        station={profileStation}
+        onClose={() => setProfileStation(null)}
+        onBookSlot={(st) => handleOpenReserve(st, false)}
+        onDirections={openDirections}
+      />
+
+      {/* Modal 1: Reserve / Pay-Per-Use Slot */}
       <Modal
-        visible={!!reserveStation}
-        animationType="slide"
+        visible={Boolean(reserveStation)}
         transparent
+        animationType="slide"
         onRequestClose={() => setReserveStation(null)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>
-                {isPayPerUseMode ? 'Pay-Per-Use Booking' : 'Book EV Station Slot'}
-              </Text>
-              <TouchableOpacity onPress={() => setReserveStation(null)}>
-                <Ionicons name="close" size={24} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            {reserveStation && (
-              <>
-                <Text style={styles.modalStationName}>{reserveStation.name}</Text>
-                <Text style={styles.modalStationSub}>
-                  {reserveStation.address}, {reserveStation.city} • {reserveStation.available_batteries} chargers/packs ready
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setReserveStation(null)}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={{ width: '100%' }}
+          >
+            <Pressable style={styles.modalSheet} onPress={() => {}}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  {payPerUseMode ? 'Pay-Per-Use Swap' : 'Reserve Charging / Swap Slot'}
                 </Text>
+                <TouchableOpacity onPress={() => setReserveStation(null)}>
+                  <Ionicons name="close" size={22} color={PALETTE.textMuted} />
+                </TouchableOpacity>
+              </View>
 
-                <Text style={styles.modalLabel}>Select Vehicle</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-                  {vehicles.map((v) => {
-                    const active = (selectedVehicleId || vehicles[0]?.id) === v.id;
-                    return (
-                      <TouchableOpacity
-                        key={v.id}
-                        style={[styles.chipOption, active && styles.chipOptionActive]}
-                        onPress={() => setSelectedVehicleId(v.id)}
-                      >
-                        <Text style={[styles.chipOptionText, active && styles.chipOptionTextActive]}>
-                          {v.make} {v.model} ({v.license_plate})
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+              {reserveStation && (
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  <View style={styles.modalStationBox}>
+                    <Text style={styles.modalStationName}>
+                      {reserveStation.name}
+                    </Text>
+                    <Text style={styles.modalStationAddr}>
+                      {reserveStation.address} • {reserveStation.available_batteries}{' '}
+                      ready
+                    </Text>
+                  </View>
+
+                  <Text style={styles.fieldLabel}>Select Vehicle</Text>
+                  {vehicles.length === 0 ? (
+                    <TouchableOpacity
+                      style={styles.addVehicleBanner}
+                      onPress={() => {
+                        setReserveStation(null);
+                        router.push('/(tabs)/account');
+                      }}
+                    >
+                      <Text style={styles.addVehicleText}>
+                        No EV added yet. Tap to register a vehicle in Account.
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={styles.chipRow}>
+                      {vehicles.map((v) => {
+                        const selected =
+                          (selectedVehicleId ?? currentVehicle?.id) === v.id;
+                        return (
+                          <TouchableOpacity
+                            key={v.id}
+                            style={[
+                              styles.choiceChip,
+                              selected && styles.choiceChipActive,
+                            ]}
+                            onPress={() => setSelectedVehicleId(v.id)}
+                          >
+                            <Text
+                              style={[
+                                styles.choiceChipText,
+                                selected && styles.choiceChipTextActive,
+                              ]}
+                            >
+                              {v.make} {v.model} ({v.license_plate})
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+
+                  <Text style={styles.fieldLabel}>Arrival Window</Text>
+                  <View style={styles.chipRow}>
+                    {TIME_OFFSETS.map((opt) => {
+                      const active = selectedOffsetMin === opt.minutes;
+                      return (
+                        <TouchableOpacity
+                          key={opt.minutes}
+                          style={[
+                            styles.choiceChip,
+                            active && styles.choiceChipActive,
+                          ]}
+                          onPress={() => setSelectedOffsetMin(opt.minutes)}
+                        >
+                          <Text
+                            style={[
+                              styles.choiceChipText,
+                              active && styles.choiceChipTextActive,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <Text style={styles.fieldLabel}>Notes (optional)</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    placeholder="e.g. Fast swap bay requested"
+                    placeholderTextColor={PALETTE.textMuted}
+                    value={bookingNotes}
+                    onChangeText={setBookingNotes}
+                  />
+
+                  <TouchableOpacity
+                    style={[
+                      styles.modalPrimaryBtn,
+                      (reserveMutation.isPending || vehicles.length === 0) &&
+                        styles.disabledBtn,
+                    ]}
+                    disabled={reserveMutation.isPending || vehicles.length === 0}
+                    onPress={handleConfirmReservation}
+                  >
+                    {reserveMutation.isPending ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.modalPrimaryBtnText}>
+                        {payPerUseMode
+                          ? 'Confirm & Pay Per Swap'
+                          : 'Confirm Booking'}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
                 </ScrollView>
+              )}
+            </Pressable>
+          </KeyboardAvoidingView>
+        </Pressable>
+      </Modal>
 
-                <Text style={styles.modalLabel}>Arrival Window</Text>
-                <View style={styles.timeRow}>
-                  {[15, 30, 60].map((mins) => {
-                    const active = selectedTimeOffsetMinutes === mins;
+      {/* Modal 2: Emergency Roadside Delivery */}
+      <Modal
+        visible={showDeliveryModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowDeliveryModal(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setShowDeliveryModal(false)}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={{ width: '100%' }}
+          >
+            <Pressable style={styles.modalSheet} onPress={() => {}}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Mobile Battery Delivery</Text>
+                <TouchableOpacity onPress={() => setShowDeliveryModal(false)}>
+                  <Ionicons name="close" size={22} color={PALETTE.textMuted} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                <Text style={styles.fieldLabel}>Emergency Mode</Text>
+                <View style={styles.chipRow}>
+                  {(
+                    [
+                      { key: 'BREAKDOWN', label: 'Car Breakdown' },
+                      { key: 'DISASTER_EMERGENCY', label: 'Disaster Rescue' },
+                    ] as const
+                  ).map((item) => {
+                    const active = deliveryType === item.key;
                     return (
                       <TouchableOpacity
-                        key={mins}
-                        style={[styles.timeChip, active && styles.timeChipActive]}
-                        onPress={() => setSelectedTimeOffsetMinutes(mins)}
+                        key={item.key}
+                        style={[
+                          styles.choiceChip,
+                          active && styles.choiceChipActive,
+                        ]}
+                        onPress={() => setDeliveryType(item.key)}
                       >
-                        <Text style={[styles.timeChipText, active && styles.timeChipTextActive]}>
-                          In {mins} min
+                        <Text
+                          style={[
+                            styles.choiceChipText,
+                            active && styles.choiceChipTextActive,
+                          ]}
+                        >
+                          {item.label}
                         </Text>
                       </TouchableOpacity>
                     );
                   })}
                 </View>
 
+                <Text style={styles.fieldLabel}>Dispatch Hub</Text>
+                <View style={styles.chipRow}>
+                  {stations.slice(0, 3).map((st) => {
+                    const active =
+                      (deliveryStationId ?? nearestStation?.id) === st.id;
+                    return (
+                      <TouchableOpacity
+                        key={st.id}
+                        style={[
+                          styles.choiceChip,
+                          active && styles.choiceChipActive,
+                        ]}
+                        onPress={() => setDeliveryStationId(st.id)}
+                      >
+                        <Text
+                          style={[
+                            styles.choiceChipText,
+                            active && styles.choiceChipTextActive,
+                          ]}
+                        >
+                          {st.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.fieldLabel}>Current Location / Landmark</Text>
+                <TextInput
+                  style={styles.modalInput}
+                  placeholder="e.g. NH-15 near Tezpur University Gate"
+                  placeholderTextColor={PALETTE.textMuted}
+                  value={deliveryAddress}
+                  onChangeText={setDeliveryAddress}
+                />
+
+                <Text style={styles.fieldLabel}>Contact Number</Text>
+                <TextInput
+                  style={styles.modalInput}
+                  placeholder="+91..."
+                  placeholderTextColor={PALETTE.textMuted}
+                  keyboardType="phone-pad"
+                  value={deliveryPhone}
+                  onChangeText={setDeliveryPhone}
+                />
+
+                <Text style={styles.fieldLabel}>Situation Notes (optional)</Text>
+                <TextInput
+                  style={styles.modalInput}
+                  placeholder="Vehicle stranded, 0% SOC..."
+                  placeholderTextColor={PALETTE.textMuted}
+                  value={deliveryNotes}
+                  onChangeText={setDeliveryNotes}
+                />
+
                 <TouchableOpacity
-                  style={styles.modalPrimaryBtn}
-                  onPress={handleConfirmReservation}
-                  disabled={isSubmittingReservation}
+                  style={[
+                    styles.modalPrimaryBtn,
+                    { backgroundColor: PALETTE.amber },
+                    deliveryMutation.isPending && styles.disabledBtn,
+                  ]}
+                  disabled={deliveryMutation.isPending}
+                  onPress={handleSubmitDelivery}
                 >
-                  {isSubmittingReservation ? (
-                    <ActivityIndicator color="#0F172A" />
+                  {deliveryMutation.isPending ? (
+                    <ActivityIndicator color="#FFFFFF" />
                   ) : (
                     <Text style={styles.modalPrimaryBtnText}>
-                      {isPayPerUseMode ? 'Confirm & Pay ₹80' : 'Confirm Slot Booking'}
+                      Request Emergency Dispatch
                     </Text>
                   )}
                 </TouchableOpacity>
-              </>
-            )}
-          </View>
-        </View>
+              </ScrollView>
+            </Pressable>
+          </KeyboardAvoidingView>
+        </Pressable>
       </Modal>
 
-      {/* ── MODAL 2: EMERGENCY DELIVERY (BREAKDOWN / DISASTER) ───────── */}
-      <Modal
-        visible={showDeliveryModal}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setShowDeliveryModal(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>Emergency Mobile Delivery</Text>
-              <TouchableOpacity onPress={() => setShowDeliveryModal(false)}>
-                <Ionicons name="close" size={24} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.modalStationSub}>
-              Request a mobile EV charger / charged battery van anywhere in Sonitpur District.
-            </Text>
-
-            <Text style={styles.modalLabel}>Emergency Type</Text>
-            <View style={styles.timeRow}>
-              <TouchableOpacity
-                style={[styles.timeChip, deliveryType === 'BREAKDOWN' && styles.dangerChipActive]}
-                onPress={() => setDeliveryType('BREAKDOWN')}
-              >
-                <Text style={[styles.timeChipText, deliveryType === 'BREAKDOWN' && styles.dangerChipText]}>
-                  Car Breakdown (₹149)
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.timeChip, deliveryType === 'DISASTER_EMERGENCY' && styles.dangerChipActive]}
-                onPress={() => setDeliveryType('DISASTER_EMERGENCY')}
-              >
-                <Text style={[styles.timeChipText, deliveryType === 'DISASTER_EMERGENCY' && styles.dangerChipText]}>
-                  Disaster Relief (Free)
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.modalLabel}>Your Current Location / Landmark</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={deliveryAddress}
-              onChangeText={setDeliveryAddress}
-              placeholder="e.g., Mission Chariali, Tezpur, Sonitpur"
-              placeholderTextColor="#94A3B8"
-            />
-
-            <Text style={styles.modalLabel}>Contact Phone</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={deliveryPhone}
-              onChangeText={setDeliveryPhone}
-              keyboardType="phone-pad"
-              placeholder="+91..."
-              placeholderTextColor="#94A3B8"
-            />
-
-            <Text style={styles.modalLabel}>Notes (Optional)</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={deliveryNotes}
-              onChangeText={setDeliveryNotes}
-              placeholder="e.g., Flood water near road / 4% battery left"
-              placeholderTextColor="#94A3B8"
-            />
-
-            <TouchableOpacity
-              style={[styles.modalPrimaryBtn, { backgroundColor: '#DC2626' }]}
-              onPress={handleSubmitDelivery}
-              disabled={isSubmittingDelivery}
-            >
-              {isSubmittingDelivery ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={[styles.modalPrimaryBtnText, { color: '#FFFFFF' }]}>
-                  Dispatch Emergency Unit
-                </Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* ── MODAL 3: LEASE PLANS ─────────────────────────────────────── */}
+      {/* Modal 3: Lease Plans */}
       <Modal
         visible={showLeaseModal}
-        animationType="slide"
         transparent
+        animationType="slide"
         onRequestClose={() => setShowLeaseModal(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeaderRow}>
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setShowLeaseModal(false)}
+        >
+          <Pressable style={styles.modalSheet} onPress={() => {}}>
+            <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Battery Lease Plans</Text>
               <TouchableOpacity onPress={() => setShowLeaseModal(false)}>
-                <Ionicons name="close" size={24} color="#64748B" />
+                <Ionicons name="close" size={22} color={PALETTE.textMuted} />
               </TouchableOpacity>
             </View>
-            <Text style={styles.modalStationSub}>
-              Flexible monthly and annual battery lease subscriptions across all Sonitpur EV hubs.
-            </Text>
 
-            <ScrollView style={{ maxHeight: 340 }}>
-              {leasePlans.map((plan) => {
-                const isCurrent = subscription?.is_active && subscription.plan_id === plan.id;
-                return (
-                  <View key={plan.id} style={styles.leasePlanCard}>
-                    <View style={{ flex: 1, marginRight: 12 }}>
-                      <Text style={styles.leasePlanName}>{plan.name}</Text>
-                      <Text style={styles.leasePlanDesc}>{plan.description}</Text>
-                      <Text style={styles.leasePlanPrice}>
-                        ₹{plan.price_inr} / {plan.billing_cycle.toLowerCase()}
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {subscription?.is_active && (
+                <View style={styles.currentPlanBanner}>
+                  <Text style={styles.currentPlanTitle}>
+                    Current Plan: {subscription.plan_name}
+                  </Text>
+                  <Text style={styles.currentPlanSub}>
+                    {subscription.remaining_swaps === null
+                      ? 'Unlimited swaps active'
+                      : `${subscription.remaining_swaps} swaps remaining`}
+                  </Text>
+                </View>
+              )}
+
+              {leasePlans.length === 0 ? (
+                <Text style={styles.emptyText}>
+                  No lease plans available right now.
+                </Text>
+              ) : (
+                leasePlans.map((plan) => (
+                  <View key={plan.id} style={styles.planCard}>
+                    <View style={styles.planTop}>
+                      <Text style={styles.planName}>{plan.name}</Text>
+                      <Text style={styles.planPrice}>
+                        ₹{plan.price_inr}
+                        <Text style={styles.planCycle}>
+                          /{plan.billing_cycle === 'ANNUAL' ? 'yr' : 'mo'}
+                        </Text>
                       </Text>
                     </View>
-                    <TouchableOpacity
-                      style={[styles.leaseActionBtn, isCurrent && { backgroundColor: '#DCFCE7' }]}
-                      disabled={isCurrent || subscribingPlanId === plan.id}
-                      onPress={() => handleSubscribeLease(plan.id, plan.name)}
-                    >
-                      {subscribingPlanId === plan.id ? (
-                        <ActivityIndicator size="small" color="#0F172A" />
-                      ) : (
-                        <Text style={[styles.leaseActionText, isCurrent && { color: '#15803D' }]}>
-                          {isCurrent ? 'Active' : 'Choose'}
-                        </Text>
-                      )}
-                    </TouchableOpacity>
+                    <Text style={styles.planDesc}>{plan.description}</Text>
+                    <View style={styles.planFooter}>
+                      <Text style={styles.planMeta}>
+                        {plan.swaps_included === -1
+                          ? 'Unlimited swaps'
+                          : `${plan.swaps_included} swaps included`}
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.planBtn}
+                        disabled={subscribeMutation.isPending}
+                        onPress={() => handleSubscribeLease(plan.id, plan.name)}
+                      >
+                        <Text style={styles.planBtnText}>Activate</Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
-                );
-              })}
+                ))
+              )}
             </ScrollView>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
 
-      {/* ── MODAL 4: PAY PER USE STATION PICKER ──────────────────────── */}
+      {/* Modal 4: Pay-Per-Use Station Picker */}
       <Modal
         visible={showPayPerUseModal}
-        animationType="slide"
         transparent
+        animationType="slide"
         onRequestClose={() => setShowPayPerUseModal(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>Pay Per Use — Sonitpur Stations</Text>
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setShowPayPerUseModal(false)}
+        >
+          <Pressable style={styles.modalSheet} onPress={() => {}}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Pay Per Use — Pick Station</Text>
               <TouchableOpacity onPress={() => setShowPayPerUseModal(false)}>
-                <Ionicons name="close" size={24} color="#64748B" />
+                <Ionicons name="close" size={22} color={PALETTE.textMuted} />
               </TouchableOpacity>
             </View>
-            <Text style={styles.modalStationSub}>
-              No monthly commitment. Pay ₹80 per charging/swap session at any station below.
-            </Text>
 
-            <ScrollView style={{ maxHeight: 340 }}>
+            <ScrollView showsVerticalScrollIndicator={false}>
               {stations.map((st) => (
                 <TouchableOpacity
                   key={st.id}
-                  style={styles.leasePlanCard}
+                  style={styles.pickerRow}
                   onPress={() => {
                     setShowPayPerUseModal(false);
                     handleOpenReserve(st, true);
                   }}
                 >
-                  <View style={{ flex: 1, marginRight: 10 }}>
-                    <Text style={styles.leasePlanName}>{st.name}</Text>
-                    <Text style={styles.leasePlanDesc}>
-                      {st.address}, {st.city} • {st.available_batteries} ready
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.pickerTitle}>{st.name}</Text>
+                    <Text style={styles.pickerSub} numberOfLines={1}>
+                      {st.address}
                     </Text>
                   </View>
-                  <View style={styles.leaseActionBtn}>
-                    <Text style={styles.leaseActionText}>₹80 Book</Text>
+                  <View style={styles.readyBadge}>
+                    <Text style={styles.readyBadgeText}>
+                      {st.available_batteries} Ready
+                    </Text>
                   </View>
                 </TouchableOpacity>
               ))}
             </ScrollView>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F5F7F6' },
-  scrollContent: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 28 },
-
-  topSearchHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 16,
-  },
-  searchBarBox: {
+  safeArea: {
     flex: 1,
+    backgroundColor: PALETTE.bg,
+  },
+  scroll: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 108,
+  },
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    height: 48,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
+    justifyContent: 'space-between',
+    marginBottom: 14,
   },
-  searchInput: { flex: 1, fontSize: 14, fontWeight: '500', color: '#0F172A' },
-  bellBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: '#FFFFFF',
+  greetingText: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: PALETTE.text,
+    letterSpacing: -0.5,
+  },
+  networkSub: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: PALETTE.textMuted,
+    marginTop: 2,
+  },
+  bellButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: PALETTE.surface,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: PALETTE.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  redDot: {
+  bellDot: {
     position: 'absolute',
-    top: 12,
-    right: 13,
+    top: 10,
+    right: 11,
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#EF4444',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
+    backgroundColor: PALETTE.primary,
   },
 
-  searchResultsCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 14,
+  // Search
+  searchWrap: {
     marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#D1FAE5',
   },
-  searchResultsHead: {
+  searchBox: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 10,
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: PALETTE.surface,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    height: 48,
   },
-  searchResultsTitle: { fontSize: 13, fontWeight: '700', color: '#0F172A' },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: PALETTE.text,
+  },
+  searchResultsCard: {
+    marginTop: 8,
+    backgroundColor: PALETTE.surface,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
   searchResultRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  searchResultDivider: {
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: PALETTE.borderSubtle,
   },
-  searchResultName: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
-  searchResultSub: { fontSize: 12, color: '#64748B', marginTop: 2 },
-  miniBookBtn: {
-    backgroundColor: '#84CC16',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+  searchResultIcon: {
+    width: 30,
+    height: 30,
     borderRadius: 10,
+    backgroundColor: PALETTE.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  miniBookText: { fontSize: 12, fontWeight: '800', color: '#0F172A' },
-  emptySearchText: { fontSize: 12.5, color: '#64748B', paddingVertical: 8 },
+  searchResultTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: PALETTE.text,
+  },
+  searchResultSub: {
+    fontSize: 12,
+    color: PALETTE.textMuted,
+    marginTop: 1,
+  },
 
-  activeDeliveryBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
+  // Active Banners
+  activeBanner: {
+    backgroundColor: PALETTE.primarySoft,
     borderWidth: 1,
-    borderRadius: 16,
-    padding: 12,
-    marginBottom: 16,
-  },
-  activeBookingBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#F0FDF4',
-    borderColor: '#86EFAC',
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 12,
+    borderColor: PALETTE.primaryBorder,
+    borderRadius: 18,
+    padding: 14,
     marginBottom: 14,
   },
-  bookingBadgeIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: '#16A34A',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bookingBannerTitle: { fontSize: 13, fontWeight: '800', color: '#14532D' },
-  bookingBannerSub: { fontSize: 12, color: '#166534', marginTop: 1 },
-  bookingCancelBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: '#FEE2E2',
-  },
-  bookingCancelText: { fontSize: 11.5, fontWeight: '800', color: '#B91C1C' },
-  deliveryPulseBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: '#DC2626',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deliveryBannerTitle: { fontSize: 13, fontWeight: '800', color: '#991B1B' },
-  deliveryBannerSub: { fontSize: 12, color: '#B91C1C', marginTop: 1 },
-
-  heroCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    padding: 18,
-    marginBottom: 20,
+  deliveryBanner: {
+    backgroundColor: PALETTE.amberSoft,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
+    borderColor: PALETTE.amberBorder,
+    borderRadius: 18,
+    padding: 14,
+    marginBottom: 14,
+  },
+  activeBannerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  activeStatusChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  activePulseDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: PALETTE.primary,
+  },
+  activeStatusText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PALETTE.primaryDark,
+    letterSpacing: 0.4,
+  },
+  deliveryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  deliveryChipText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PALETTE.amber,
+    letterSpacing: 0.3,
+  },
+  activeTimeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: PALETTE.textSecondary,
+  },
+  activeBannerBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  activeBannerTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: PALETTE.text,
+  },
+  activeBannerSub: {
+    fontSize: 12,
+    color: PALETTE.textSecondary,
+    marginTop: 2,
+  },
+  bannerCancelBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: PALETTE.surface,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+  },
+  bannerCancelText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: PALETTE.danger,
+  },
+
+  // Hero Card
+  heroCard: {
+    backgroundColor: PALETTE.surface,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 20,
   },
   heroTopRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 14,
   },
-  regionChip: {
+  vehiclePill: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#F0FDF4',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  regionChipText: { fontSize: 12, fontWeight: '700', color: '#15803D' },
-  healthChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#F8FAFC',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
+    gap: 6,
+    backgroundColor: PALETTE.surfaceMuted,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  healthChipText: { fontSize: 12, fontWeight: '700', color: '#0F172A' },
-  heroBodyRow: { flexDirection: 'row', alignItems: 'center' },
-  heroMetricsCol: { flex: 1, paddingRight: 8 },
-  heroSocNumber: { fontSize: 34, fontWeight: '900', color: '#0F172A', letterSpacing: -1 },
-  heroSocLabel: { fontSize: 12.5, fontWeight: '600', color: '#64748B', marginBottom: 10 },
-  socProgressTrack: {
-    height: 8,
-    backgroundColor: '#E2E8F0',
+    borderColor: PALETTE.borderSubtle,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: 999,
-    overflow: 'hidden',
-    marginBottom: 12,
   },
-  socProgressFill: { height: '100%', backgroundColor: '#16A34A', borderRadius: 999 },
-  heroMiniStats: { flexDirection: 'row', gap: 12, flexWrap: 'wrap' },
-  miniStatItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  miniStatText: { fontSize: 12.5, fontWeight: '700', color: '#334155' },
-  carHeroImage: { width: 155, height: 110 },
+  vehiclePillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: PALETTE.text,
+    flexShrink: 1,
+  },
+  healthPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: PALETTE.primarySoft,
+    borderWidth: 1,
+    borderColor: PALETTE.primaryBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  healthDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: PALETTE.primary,
+  },
+  healthPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: PALETTE.primaryDark,
+  },
+  heroBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  heroLeft: {
+    flex: 1,
+  },
+  socReadout: {
+    fontSize: 38,
+    fontWeight: '900',
+    color: PALETTE.text,
+    letterSpacing: -1,
+    lineHeight: 42,
+  },
+  socLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: PALETTE.textMuted,
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  socTrack: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: PALETTE.borderSubtle,
+    overflow: 'hidden',
+    marginBottom: 14,
+  },
+  socFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  heroStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  heroStatItem: {
+    flex: 1,
+  },
+  heroStatVal: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: PALETTE.text,
+  },
+  heroStatLbl: {
+    fontSize: 11,
+    color: PALETTE.textMuted,
+    marginTop: 1,
+  },
+  heroStatDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: PALETTE.borderSubtle,
+  },
+  heroCarStage: {
+    width: 138,
+    height: 112,
+    borderRadius: 16,
+    backgroundColor: PALETTE.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 6,
+  },
+  carImage: {
+    width: '100%',
+    height: '100%',
+  },
 
+  // Sections
   sectionHeader: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'baseline',
     marginBottom: 10,
-    marginTop: 4,
   },
-  sectionTitle: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
-  sectionHint: { fontSize: 12, color: '#64748B', fontWeight: '500' },
-  linkText: { fontSize: 13, fontWeight: '700', color: '#16A34A' },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: PALETTE.text,
+    letterSpacing: -0.2,
+  },
+  sectionLink: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: PALETTE.primary,
+  },
+  subBadge: {
+    backgroundColor: PALETTE.primarySoft,
+    borderWidth: 1,
+    borderColor: PALETTE.primaryBorder,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  subBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: PALETTE.primaryDark,
+  },
 
-  serviceGrid: {
+  // Services
+  servicesGrid: {
     flexDirection: 'row',
     gap: 10,
     marginBottom: 22,
   },
   serviceCard: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: PALETTE.surface,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
     borderRadius: 18,
     padding: 13,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 1,
+    alignItems: 'flex-start',
   },
-  serviceDelivery: { borderColor: '#FECACA' },
-  serviceLease: { borderColor: '#BBF7D0' },
-  servicePayUse: { borderColor: '#BFDBFE' },
-  serviceIconCircle: {
-    width: 40,
-    height: 40,
+  serviceIconBox: {
+    width: 38,
+    height: 38,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
   },
-  serviceTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A', marginBottom: 3 },
-  serviceSub: { fontSize: 11, color: '#64748B', fontWeight: '600', lineHeight: 15 },
+  serviceTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: PALETTE.text,
+  },
+  serviceSub: {
+    fontSize: 11,
+    color: PALETTE.textMuted,
+    marginTop: 2,
+  },
 
+  // Nearest Station
   stationCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: PALETTE.surface,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
     borderRadius: 20,
     padding: 16,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    marginBottom: 22,
   },
-  stationTopRow: {
+  stationTop: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'flex-start',
+    justifyContent: 'space-between',
     marginBottom: 8,
   },
-  stationName: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
-  stationAddress: { fontSize: 12.5, color: '#64748B', marginTop: 2 },
-  readyPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#DCFCE7',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
+  stationName: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: PALETTE.text,
   },
-  readyDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#16A34A' },
-  readyPillText: { fontSize: 11.5, fontWeight: '800', color: '#15803D' },
+  stationAddr: {
+    fontSize: 13,
+    color: PALETTE.textMuted,
+    marginTop: 2,
+  },
+  readyBadge: {
+    backgroundColor: PALETTE.primarySoft,
+    borderWidth: 1,
+    borderColor: PALETTE.primaryBorder,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  readyBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: PALETTE.primaryDark,
+  },
   stationMetaRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 6,
     marginBottom: 14,
   },
-  stationMetaText: { fontSize: 12, fontWeight: '600', color: '#475569' },
-  stationBtnRow: { flexDirection: 'row', gap: 10 },
-  outlineBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 44,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#F8FAFC',
+  stationMetaText: {
+    fontSize: 12,
+    color: PALETTE.textMuted,
   },
-  outlineBtnText: { fontSize: 13.5, fontWeight: '700', color: '#0F172A' },
-  primaryBtn: {
-    flex: 1.3,
+  stationActions: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: '#84CC16',
-  },
-  primaryBtnText: { fontSize: 13.5, fontWeight: '800', color: '#0F172A' },
-
-  activityRowCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 10,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
   },
-  activityRowText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#334155' },
+  secondaryBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    backgroundColor: PALETTE.surfaceMuted,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  secondaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: PALETTE.text,
+  },
+  primaryBtn: {
+    flex: 1.2,
+    height: 44,
+    borderRadius: 13,
+    backgroundColor: PALETTE.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  primaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
 
+  // Recent Activity
+  activityCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: PALETTE.surface,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    borderRadius: 18,
+    padding: 14,
+  },
+  activityIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: PALETTE.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activityTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: PALETTE.text,
+  },
+  activitySub: {
+    fontSize: 12,
+    color: PALETTE.textMuted,
+    marginTop: 2,
+  },
+  emptyCard: {
+    backgroundColor: PALETTE.surface,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    borderRadius: 18,
+    padding: 16,
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: 13,
+    color: PALETTE.textMuted,
+  },
+
+  // Modals
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
     justifyContent: 'flex-end',
   },
   modalSheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    padding: 22,
-    paddingBottom: 32,
+    backgroundColor: PALETTE.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    maxHeight: '85%',
   },
-  modalHeaderRow: {
+  modalHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
-  },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
-  modalStationName: { fontSize: 16, fontWeight: '700', color: '#16A34A', marginBottom: 4 },
-  modalStationSub: { fontSize: 13, color: '#64748B', marginBottom: 16 },
-  modalLabel: { fontSize: 12.5, fontWeight: '700', color: '#334155', marginBottom: 8 },
-  modalInput: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 14,
-    color: '#0F172A',
+    justifyContent: 'space-between',
     marginBottom: 14,
   },
-  chipOption: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: PALETTE.text,
+  },
+  modalStationBox: {
+    backgroundColor: PALETTE.surfaceMuted,
+    borderWidth: 1,
+    borderColor: PALETTE.borderSubtle,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 14,
+  },
+  modalStationName: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: PALETTE.text,
+  },
+  modalStationAddr: {
+    fontSize: 12,
+    color: PALETTE.textMuted,
+    marginTop: 2,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: PALETTE.textSecondary,
+    marginBottom: 6,
+    marginTop: 8,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 6,
+  },
+  choiceChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginRight: 8,
-    backgroundColor: '#F8FAFC',
+    borderColor: PALETTE.border,
+    backgroundColor: PALETTE.surfaceMuted,
   },
-  chipOptionActive: { borderColor: '#16A34A', backgroundColor: '#DCFCE7' },
-  chipOptionText: { fontSize: 13, fontWeight: '600', color: '#334155' },
-  chipOptionTextActive: { color: '#15803D', fontWeight: '700' },
-  timeRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
-  timeChip: {
-    flex: 1,
-    paddingVertical: 11,
+  choiceChipActive: {
+    borderColor: PALETTE.primary,
+    backgroundColor: PALETTE.primarySoft,
+  },
+  choiceChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: PALETTE.textSecondary,
+  },
+  choiceChipTextActive: {
+    color: PALETTE.primaryDark,
+    fontWeight: '700',
+  },
+  addVehicleBanner: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: PALETTE.dangerSoft,
+    borderWidth: 1,
+    borderColor: PALETTE.dangerBorder,
+    marginBottom: 8,
+  },
+  addVehicleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: PALETTE.danger,
+  },
+  modalInput: {
+    height: 44,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
+    borderColor: PALETTE.border,
+    backgroundColor: PALETTE.surfaceMuted,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    color: PALETTE.text,
+    marginBottom: 6,
   },
-  timeChipActive: { borderColor: '#16A34A', backgroundColor: '#DCFCE7' },
-  timeChipText: { fontSize: 13, fontWeight: '700', color: '#475569' },
-  timeChipTextActive: { color: '#15803D' },
-  dangerChipActive: { borderColor: '#DC2626', backgroundColor: '#FEE2E2' },
-  dangerChipText: { color: '#991B1B' },
   modalPrimaryBtn: {
-    backgroundColor: '#84CC16',
-    height: 50,
-    borderRadius: 16,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: PALETTE.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 4,
-  },
-  modalPrimaryBtnText: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
-
-  leasePlanCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#F8FAFC',
+    marginTop: 14,
     marginBottom: 10,
   },
-  leasePlanName: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
-  leasePlanDesc: { fontSize: 12, color: '#64748B', marginTop: 2 },
-  leasePlanPrice: { fontSize: 13.5, fontWeight: '800', color: '#16A34A', marginTop: 4 },
-  leaseActionBtn: {
-    backgroundColor: '#84CC16',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 12,
+  modalPrimaryBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
-  leaseActionText: { fontSize: 12.5, fontWeight: '800', color: '#0F172A' },
+  disabledBtn: {
+    opacity: 0.5,
+  },
+  currentPlanBanner: {
+    backgroundColor: PALETTE.primarySoft,
+    borderWidth: 1,
+    borderColor: PALETTE.primaryBorder,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+  },
+  currentPlanTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: PALETTE.primaryDark,
+  },
+  currentPlanSub: {
+    fontSize: 12,
+    color: PALETTE.textSecondary,
+    marginTop: 2,
+  },
+  planCard: {
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+    backgroundColor: PALETTE.surface,
+  },
+  planTop: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  planName: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: PALETTE.text,
+  },
+  planPrice: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: PALETTE.primaryDark,
+  },
+  planCycle: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: PALETTE.textMuted,
+  },
+  planDesc: {
+    fontSize: 12,
+    color: PALETTE.textSecondary,
+    marginBottom: 10,
+  },
+  planFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  planMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: PALETTE.textMuted,
+  },
+  planBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: PALETTE.primary,
+  },
+  planBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  pickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: PALETTE.borderSubtle,
+  },
+  pickerTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: PALETTE.text,
+  },
+  pickerSub: {
+    fontSize: 12,
+    color: PALETTE.textMuted,
+    marginTop: 2,
+  },
+  etaBadge: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: PALETTE.amberBorder,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  etaBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PALETTE.amber,
+  },
+  fastDeliverySteps: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: PALETTE.amberBorder,
+  },
+  fastStepItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  fastStepDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#CBD5E1',
+  },
+  fastStepDotDone: {
+    backgroundColor: PALETTE.primary,
+  },
+  fastStepDotActive: {
+    backgroundColor: PALETTE.amber,
+  },
+  fastStepLine: {
+    flex: 1,
+    height: 2,
+    backgroundColor: '#E2E8F0',
+    marginHorizontal: 6,
+  },
+  fastStepLineDone: {
+    backgroundColor: PALETTE.amber,
+  },
+  fastStepDone: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: PALETTE.primaryDark,
+  },
+  fastStepActive: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PALETTE.amber,
+  },
+  fastStepIdle: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: PALETTE.textMuted,
+  },
+  deliveryTrackerFooter: {
+    marginTop: 8,
+    alignItems: 'flex-end',
+  },
+  deliveryTrackerLink: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: PALETTE.amber,
+  },
 });

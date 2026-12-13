@@ -16,6 +16,7 @@ from pydantic import BaseModel, EmailStr, Field
 from app.core.database import get_db
 from app.core.security import hash_password, verify_password, create_access_token, create_refresh_token, decode_token
 from app.core.config import settings
+from app.models.station import Station
 from app.models.user import User, UserRole, RefreshToken
 from app.api.v1.deps import get_current_user
 
@@ -38,14 +39,28 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class StationLoginRequest(BaseModel):
+    station_id: int
+    password: str
+
+
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+
+class StationSummaryOut(BaseModel):
+    id: int
+    name: str
+    city: str
+    state: str
+    status: str
 
 
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
+    station: StationSummaryOut | None = None
 
 
 class UserOut(BaseModel):
@@ -58,6 +73,9 @@ class UserOut(BaseModel):
     is_verified: bool
     profile_picture_url: str | None
     created_at: datetime
+    assigned_station_id: int | None = None
+    assigned_station_name: str | None = None
+    assigned_station_city: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -110,6 +128,70 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
 
 
+@router.get("/station-operators")
+def list_station_operators(db: Session = Depends(get_db)):
+    """Public station directory for the Operator Station Login selector."""
+    stations = db.query(Station).order_by(Station.id.asc()).all()
+    items = []
+    for st in stations:
+        op = db.get(User, st.operator_id) if st.operator_id else None
+        items.append({
+            "id": st.id,
+            "name": st.name,
+            "address": st.address,
+            "city": st.city,
+            "state": st.state,
+            "status": st.status.value,
+            "total_slots": st.total_slots,
+            "operator_name": op.full_name if op else "Station Operator",
+            "operator_email": op.email if op else "operator@baas.com",
+        })
+    return items
+
+
+@router.post("/station-login", response_model=TokenResponse)
+def station_login(body: StationLoginRequest, db: Session = Depends(get_db)):
+    """Authenticate an individual EV station operator by selecting their station + password."""
+    station = db.get(Station, body.station_id)
+    if not station:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Selected station not found")
+
+    operator_user = db.get(User, station.operator_id) if station.operator_id else None
+    if not operator_user:
+        operator_user = db.query(User).filter(User.role == UserRole.OPERATOR).first()
+
+    if (
+        not operator_user
+        or operator_user.role not in (UserRole.OPERATOR, UserRole.ADMIN)
+        or not verify_password(body.password, operator_user.hashed_password)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid password for the selected station",
+        )
+    if not operator_user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Operator account disabled")
+
+    access_token = create_access_token(
+        operator_user.id,
+        {"role": operator_user.role.value, "station_id": station.id},
+    )
+    refresh_token = create_refresh_token(operator_user.id)
+    _store_refresh_token(db, operator_user.id, refresh_token)
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        station=StationSummaryOut(
+            id=station.id,
+            name=station.name,
+            city=station.city,
+            state=station.state,
+            status=station.status.value,
+        ),
+    )
+
+
 @router.post("/login", response_model=TokenResponse)
 def login(body: LoginRequest, db: Session = Depends(get_db)):
     """Authenticate with email and password."""
@@ -127,6 +209,70 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
     _store_refresh_token(db, user.id, refresh_token)
 
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+
+
+@router.get("/station-operators")
+def list_station_operators(db: Session = Depends(get_db)):
+    """Public station directory for the Operator Station Login selector."""
+    stations = db.query(Station).order_by(Station.id.asc()).all()
+    items = []
+    for st in stations:
+        op = db.get(User, st.operator_id) if st.operator_id else None
+        items.append({
+            "id": st.id,
+            "name": st.name,
+            "address": st.address,
+            "city": st.city,
+            "state": st.state,
+            "status": st.status.value,
+            "total_slots": st.total_slots,
+            "operator_name": op.full_name if op else "Station Operator",
+            "operator_email": op.email if op else "operator@baas.com",
+        })
+    return items
+
+
+@router.post("/station-login", response_model=TokenResponse)
+def station_login(body: StationLoginRequest, db: Session = Depends(get_db)):
+    """Authenticate an individual EV station operator by selecting their station + password."""
+    station = db.get(Station, body.station_id)
+    if not station:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Selected station not found")
+
+    operator_user = db.get(User, station.operator_id) if station.operator_id else None
+    if not operator_user:
+        operator_user = db.query(User).filter(User.role == UserRole.OPERATOR).first()
+
+    if (
+        not operator_user
+        or operator_user.role not in (UserRole.OPERATOR, UserRole.ADMIN)
+        or not verify_password(body.password, operator_user.hashed_password)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid password for the selected station",
+        )
+    if not operator_user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Operator account disabled")
+
+    access_token = create_access_token(
+        operator_user.id,
+        {"role": operator_user.role.value, "station_id": station.id},
+    )
+    refresh_token = create_refresh_token(operator_user.id)
+    _store_refresh_token(db, operator_user.id, refresh_token)
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        station=StationSummaryOut(
+            id=station.id,
+            name=station.name,
+            city=station.city,
+            state=station.state,
+            status=station.status.value,
+        ),
+    )
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -158,7 +304,11 @@ def refresh_tokens(body: RefreshRequest, db: Session = Depends(get_db)):
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
 
-    new_access = create_access_token(user.id, {"role": user.role.value})
+    owned_stations = db.query(Station).filter(Station.operator_id == user.id).order_by(Station.id.asc()).all()
+    extra = {"role": user.role.value}
+    if len(owned_stations) == 1:
+        extra["station_id"] = owned_stations[0].id
+    new_access = create_access_token(user.id, extra)
     new_refresh = create_refresh_token(user.id)
     _store_refresh_token(db, user.id, new_refresh)
 
@@ -179,6 +329,17 @@ def logout(body: RefreshRequest, current_user: User = Depends(get_current_user),
 
 
 @router.get("/me", response_model=UserOut)
-def get_me(current_user: User = Depends(get_current_user)):
+def get_me(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Get the currently authenticated user's profile."""
-    return current_user
+    out = UserOut.model_validate(current_user)
+    token_sid = getattr(current_user, "_token_station_id", None)
+    station = db.get(Station, int(token_sid)) if token_sid else None
+    if not station and current_user.role == UserRole.OPERATOR:
+        owned = db.query(Station).filter(Station.operator_id == current_user.id).all()
+        if len(owned) == 1:
+            station = owned[0]
+    if station:
+        out.assigned_station_id = station.id
+        out.assigned_station_name = station.name
+        out.assigned_station_city = station.city
+    return out

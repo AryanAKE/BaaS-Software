@@ -203,7 +203,7 @@ def test_operator_web_dashboard_served_and_ledgers():
 
     page = client.get("/operator/")
     assert page.status_code == 200
-    assert "VoltSwap Ops" in page.text
+    assert "BaaS Software" in page.text
 
     for path in (
         "/api/v1/operator/swaps",
@@ -300,6 +300,42 @@ def test_operator_creates_booking_visible_to_customer_and_cancel():
     canc = client.post(f"/api/v1/reservations/{booking_id}/cancel", headers=cust_headers)
     assert canc.status_code == 200
     assert canc.json()["status"] == "CANCELLED"
+
+
+def test_individual_station_operator_login_and_scoping():
+    directory = client.get("/api/v1/auth/station-operators")
+    assert directory.status_code == 200
+    stations = directory.json()
+    assert len(stations) >= 2
+    target_id = stations[1]["id"]
+    other_id = stations[0]["id"]
+
+    bad = client.post(
+        "/api/v1/auth/station-login",
+        json={"station_id": target_id, "password": "WrongPassword123"},
+    )
+    assert bad.status_code == 401
+
+    ok = client.post(
+        "/api/v1/auth/station-login",
+        json={"station_id": target_id, "password": "Operator@1234"},
+    )
+    assert ok.status_code == 200
+    tok = ok.json()["access_token"]
+    assert ok.json()["station"]["id"] == target_id
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    me = client.get("/api/v1/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["assigned_station_id"] == target_id
+
+    scoped = client.get("/api/v1/operator/stations", headers=headers)
+    assert scoped.status_code == 200
+    assert [s["id"] for s in scoped.json()] == [target_id]
+
+    cross = client.get(f"/api/v1/operator/stations/{other_id}/rack", headers=headers)
+    assert cross.status_code == 403
+
 
 
 

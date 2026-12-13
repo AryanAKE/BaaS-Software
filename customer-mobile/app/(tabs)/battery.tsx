@@ -1,13 +1,9 @@
 /**
- * BaaS Customer Mobile — Battery Passport & Live BMS Telemetry Tab
- * Redesigned to match the Home page Organic EV premium aesthetic:
- * - Mint-tinted airy background (#F5FAF6 / AMOLED Pure Black)
- * - Elevated white cards (#FFFFFF) with 24px rounded corners & soft shadows
- * - Top header with title and live telemetry pill
- * - Vehicle charging hero stage with battery progress bar
- * - 4 core automotive metric tiles in clean 2x2 grid
- * - Organic segmented pill dock navigation
- * - Real-time telemetry, EU Digital Product Passport, Swap history & Safety monitors
+ * BaaS Customer Mobile — Professional & Minimal Battery Monitor Tab
+ * - Clean precision SOC summary card (no bulky graphics)
+ * - 2x2 executive BMS metrics grid (SOH, Voltage, Temp, Current)
+ * - Clean segmented tabs: Telemetry | Passport | History | Alerts
+ * - Live WebSocket telemetry stream with manual refresh/reconnect
  */
 import React, { useState, useMemo } from 'react';
 import {
@@ -17,29 +13,21 @@ import {
   ScrollView,
   RefreshControl,
   TouchableOpacity,
-  Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 
-import { useTheme } from '../../src/context/ThemeContext';
 import { batteryApi, reservationApi } from '../../src/services/api';
 import { useBatteryWebSocket } from '../../src/services/websocket';
-import { TopDownVehicleVisual } from '../../src/components/TopDownVehicleVisual';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { EmptyState } from '../../src/components/EmptyState';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
 export default function BatteryScreen() {
-  const { colors, isDark } = useTheme();
   const [activeSegment, setActiveSegment] = useState<'TELEMETRY' | 'PASSPORT' | 'HISTORY' | 'ALERTS'>('TELEMETRY');
 
-  // 1. Current Swapped Battery
   const {
     data: battery,
-    isLoading: batteryLoading,
     isRefetching: batteryRefetching,
     refetch: refetchBattery,
   } = useQuery({
@@ -51,20 +39,15 @@ export default function BatteryScreen() {
 
   const batteryUid = battery?.battery_uid;
 
-  // 2. Real-Time WebSocket BMS Stream
   const {
     isConnected: isWsConnected,
     liveTelemetry,
     liveAlerts,
-    liveStatus,
-    lastEventTime,
     reconnect: reconnectWs,
   } = useBatteryWebSocket(batteryUid);
 
-  // 3. Time-series Telemetry
   const {
     data: restTelemetry = [],
-    isLoading: telemetryLoading,
     refetch: refetchTelemetry,
   } = useQuery({
     queryKey: ['batteryTelemetry', batteryUid],
@@ -73,10 +56,8 @@ export default function BatteryScreen() {
     refetchInterval: isWsConnected ? false : 15000,
   });
 
-  // 4. Safety Alerts
   const {
     data: restAlerts = [],
-    isLoading: alertsLoading,
     refetch: refetchAlerts,
   } = useQuery({
     queryKey: ['batteryAlerts', batteryUid],
@@ -84,10 +65,8 @@ export default function BatteryScreen() {
     enabled: !!batteryUid,
   });
 
-  // 5. Swap History
   const {
     data: swapHistory = [],
-    isLoading: historyLoading,
     refetch: refetchHistory,
   } = useQuery({
     queryKey: ['mySwapHistoryForBattery'],
@@ -95,20 +74,15 @@ export default function BatteryScreen() {
     staleTime: 30000,
   });
 
-  // Merge live WebSocket alerts with REST alerts
   const combinedAlerts = useMemo(() => {
-    const alertMap = new Map<number, any>();
-    liveAlerts.forEach((a) => alertMap.set(a.id, a));
+    const map = new Map<number, any>();
+    liveAlerts.forEach((a) => map.set(a.id, a));
     restAlerts.forEach((a) => {
-      if (!alertMap.has(a.id)) {
-        alertMap.set(a.id, a);
-      }
+      if (!map.has(a.id)) map.set(a.id, a);
     });
-    return Array.from(alertMap.values()).sort((a, b) => {
-      const timeA = new Date(a.created_at || 0).getTime();
-      const timeB = new Date(b.created_at || 0).getTime();
-      return timeB - timeA;
-    });
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    );
   }, [liveAlerts, restAlerts]);
 
   const activeSoc = liveTelemetry?.soc ?? battery?.soc ?? 78.0;
@@ -117,6 +91,7 @@ export default function BatteryScreen() {
   const activeCurrent = liveTelemetry?.current ?? -8.2;
   const activeTemp = liveTelemetry?.temperature ?? 29.5;
   const isCharging = liveTelemetry?.is_charging ?? battery?.status === 'CHARGING';
+  const estRangeKm = Math.round((activeSoc / 100) * 90);
 
   const onRefreshAll = () => {
     refetchBattery();
@@ -127,441 +102,235 @@ export default function BatteryScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, isDark && styles.safeAreaDark]} edges={['top']}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
-            refreshing={batteryRefetching}
-            onRefresh={onRefreshAll}
-            tintColor="#16A34A"
-            colors={['#16A34A']}
-          />
+          <RefreshControl refreshing={batteryRefetching} onRefresh={onRefreshAll} tintColor="#16A34A" colors={['#16A34A']} />
         }
       >
-        {/* ── 1. Top Header Bar ────────────────────────────────────────── */}
-        <View style={styles.topHeaderBar}>
+        {/* ── 1. Clean Executive Header ── */}
+        <View style={styles.headerRow}>
           <View>
-            <View style={styles.titleRow}>
-              <Text style={[styles.headerTitle, isDark && styles.textWhite]}>Battery & BMS</Text>
-            </View>
-            <Text style={[styles.headerSubtitle, isDark && styles.textMuted]}>
-              {battery?.battery_uid ? `${battery.battery_uid} • Pack Active` : 'Real-time telemetry & passport'}
+            <Text style={styles.pageTitle}>Battery</Text>
+            <Text style={styles.pageSub}>
+              {battery?.battery_uid || 'BAT-0001'} • {battery?.battery_type || 'LFP_48V_30AH'}
             </Text>
           </View>
 
-          {/* Live BMS Pill Capsule */}
           <TouchableOpacity
-            style={[
-              styles.liveStatusPill,
-              isWsConnected ? styles.liveStatusPillActive : styles.liveStatusPillPolling,
-              isDark && styles.liveStatusPillDark,
-            ]}
+            style={[styles.streamPill, isWsConnected ? styles.streamLive : styles.streamPoll]}
             onPress={onRefreshAll}
             activeOpacity={0.8}
           >
-            <View
-              style={[
-                styles.radarPulsingDot,
-                { backgroundColor: isWsConnected ? '#22C55E' : '#F59E0B' },
-              ]}
-            />
-            <Text
-              style={[
-                styles.liveStatusText,
-                { color: isWsConnected ? '#16A34A' : '#D97706' },
-              ]}
-            >
+            <View style={[styles.streamDot, { backgroundColor: isWsConnected ? '#16A34A' : '#D97706' }]} />
+            <Text style={[styles.streamText, { color: isWsConnected ? '#15803D' : '#B45309' }]}>
               {isWsConnected ? 'LIVE BMS STREAM' : 'POLLING'}
             </Text>
           </TouchableOpacity>
         </View>
 
-        {/* ── 2. Top-Down Vehicle Charging Stage Card ─────────────────── */}
-        <View style={[styles.stageCard, isDark && styles.cardDark]}>
-          {/* Top Pill Tag */}
-          <View style={styles.stageTopRow}>
-            <View style={styles.stageTag}>
-              <MaterialCommunityIcons
-                name={isCharging ? 'lightning-bolt' : 'shield-check'}
-                size={14}
-                color="#16A34A"
-              />
-              <Text style={styles.stageTagText}>
-                {isCharging ? 'Fast Charging' : 'Optimal Thermal Window'}
-              </Text>
+        {/* ── 2. Minimal SOC Hero Card ── */}
+        <View style={styles.heroCard}>
+          <View style={styles.heroTop}>
+            <View>
+              <Text style={styles.heroLabel}>STATE OF CHARGE</Text>
+              <View style={styles.socLine}>
+                <Text style={styles.socNumber}>{activeSoc.toFixed(0)}</Text>
+                <Text style={styles.socPercent}>%</Text>
+              </View>
             </View>
-            <Text style={[styles.stagePackText, isDark && styles.textMuted]}>
-              {battery?.capacity_kwh ? `${battery.capacity_kwh.toFixed(1)} kWh Pack` : '2.9 kWh Pack'}
+            <StatusBadge status={battery?.status || (isCharging ? 'CHARGING' : 'IN_USE')} />
+          </View>
+
+          <View style={styles.progressTrack}>
+            <View
+              style={[
+                styles.progressFill,
+                { width: `${Math.min(100, Math.max(6, activeSoc))}%` },
+              ]}
+            />
+          </View>
+
+          <View style={styles.heroFooter}>
+            <Text style={styles.heroFooterText}>
+              Est. Range: <Text style={styles.heroFooterBold}>{estRangeKm} km</Text>
             </Text>
-          </View>
-
-          {/* Vehicle Visual with Energy Waves */}
-          <View style={styles.vehicleStageWrapper}>
-            <TopDownVehicleVisual isCharging={isCharging} />
-          </View>
-
-          {/* Large Center Readout */}
-          <View style={styles.heroMetricCenter}>
-            <View style={styles.socRow}>
-              <Ionicons name="flash" size={24} color="#16A34A" />
-              <Text style={[styles.heroSocNumber, isDark && styles.textWhite]}>
-                {activeSoc.toFixed(0)}%
-              </Text>
-            </View>
-            <Text style={[styles.heroSocLabel, isDark && styles.textMuted]}>
-              State of Charge (SOC)
-            </Text>
-
-            {/* Progress Bar matching Home page design */}
-            <View style={[styles.socProgressTrack, isDark && styles.trackDark]}>
-              <View
-                style={[
-                  styles.socProgressFill,
-                  { width: `${Math.min(100, Math.max(10, activeSoc))}%` },
-                ]}
-              />
-            </View>
-          </View>
-        </View>
-
-        {/* ── 3. Four Core Automotive Metrics (2x2 Grid) ─────────────── */}
-        <View style={styles.metricsGrid}>
-          {/* Tile 1: Health SOH */}
-          <View style={[styles.metricTile, isDark && styles.cardDark]}>
-            <View style={styles.metricTileHeader}>
-              <Text style={[styles.metricTileLabel, isDark && styles.textMuted]}>HEALTH (SOH)</Text>
-              <View style={styles.tileIconCircle}>
-                <Ionicons name="shield-checkmark" size={15} color="#16A34A" />
-              </View>
-            </View>
-            <Text style={[styles.metricTileVal, isDark && styles.textWhite]}>{activeSoh.toFixed(1)}%</Text>
-            <View style={styles.tileBadge}>
-              <Text style={styles.tileBadgeText}>Grade A+ Cells</Text>
-            </View>
-          </View>
-
-          {/* Tile 2: Pack Voltage */}
-          <View style={[styles.metricTile, isDark && styles.cardDark]}>
-            <View style={styles.metricTileHeader}>
-              <Text style={[styles.metricTileLabel, isDark && styles.textMuted]}>PACK VOLTAGE</Text>
-              <View style={styles.tileIconCircle}>
-                <Ionicons name="flash" size={15} color="#16A34A" />
-              </View>
-            </View>
-            <Text style={[styles.metricTileVal, isDark && styles.textWhite]}>{activeVoltage.toFixed(1)} V</Text>
-            <Text style={[styles.metricTileSub, isDark && styles.textMuted]}>48.0V Nominal</Text>
-          </View>
-
-          {/* Tile 3: Cell Temperature */}
-          <View style={[styles.metricTile, isDark && styles.cardDark]}>
-            <View style={styles.metricTileHeader}>
-              <Text style={[styles.metricTileLabel, isDark && styles.textMuted]}>CELL TEMP</Text>
-              <View style={styles.tileIconCircle}>
-                <Ionicons name="thermometer-outline" size={15} color="#16A34A" />
-              </View>
-            </View>
-            <Text style={[styles.metricTileVal, isDark && styles.textWhite]}>{activeTemp.toFixed(1)}°C</Text>
-            <Text style={[styles.metricTileSub, isDark && styles.textMuted]}>Safe (20 - 45°C)</Text>
-          </View>
-
-          {/* Tile 4: Current Flow */}
-          <View style={[styles.metricTile, isDark && styles.cardDark]}>
-            <View style={styles.metricTileHeader}>
-              <Text style={[styles.metricTileLabel, isDark && styles.textMuted]}>CURRENT FLOW</Text>
-              <View style={styles.tileIconCircle}>
-                <Ionicons name="swap-horizontal" size={15} color="#16A34A" />
-              </View>
-            </View>
-            <Text style={[styles.metricTileVal, isDark && styles.textWhite]}>{activeCurrent.toFixed(1)} A</Text>
-            <Text style={[styles.metricTileSub, isDark && styles.textMuted]}>
-              {activeCurrent < 0 ? 'Discharging' : 'Regenerative'}
+            <Text style={styles.heroFooterText}>
+              Capacity: <Text style={styles.heroFooterBold}>{(battery?.capacity_kwh ?? 2.9).toFixed(1)} kWh</Text>
             </Text>
           </View>
         </View>
 
-        {/* ── 4. Clean Segmented Capsule Switcher ─────────────────────── */}
-        <View style={[styles.segmentSwitcher, isDark && styles.segmentSwitcherDark]}>
+        {/* ── 3. Clean 2x2 BMS Telemetry Grid ── */}
+        <View style={styles.gridRow}>
+          <View style={styles.metricCard}>
+            <Text style={styles.metricLabel}>HEALTH (SOH)</Text>
+            <Text style={styles.metricVal}>{activeSoh.toFixed(1)}%</Text>
+            <Text style={styles.metricNote}>Optimal grade</Text>
+          </View>
+          <View style={styles.metricCard}>
+            <Text style={styles.metricLabel}>VOLTAGE</Text>
+            <Text style={styles.metricVal}>{activeVoltage.toFixed(1)} V</Text>
+            <Text style={styles.metricNote}>{(battery?.nominal_voltage ?? 48).toFixed(0)}V nominal</Text>
+          </View>
+        </View>
+
+        <View style={[styles.gridRow, { marginBottom: 18 }]}>
+          <View style={styles.metricCard}>
+            <Text style={styles.metricLabel}>TEMPERATURE</Text>
+            <Text style={[styles.metricVal, activeTemp >= 45 && { color: '#DC2626' }]}>
+              {activeTemp.toFixed(1)}°C
+            </Text>
+            <Text style={styles.metricNote}>Safe 20–45°C</Text>
+          </View>
+          <View style={styles.metricCard}>
+            <Text style={styles.metricLabel}>CURRENT</Text>
+            <Text style={styles.metricVal}>{activeCurrent.toFixed(1)} A</Text>
+            <Text style={styles.metricNote}>{activeCurrent < 0 ? 'Discharging' : 'Charging'}</Text>
+          </View>
+        </View>
+
+        {/* ── 4. Segmented Tab Bar ── */}
+        <View style={styles.segmentBar}>
           {(['TELEMETRY', 'PASSPORT', 'HISTORY', 'ALERTS'] as const).map((seg) => {
-            const isSelected = activeSegment === seg;
+            const active = activeSegment === seg;
+            const label =
+              seg === 'TELEMETRY'
+                ? 'Telemetry'
+                : seg === 'PASSPORT'
+                ? 'Passport'
+                : seg === 'HISTORY'
+                ? 'History'
+                : `Alerts${combinedAlerts.length > 0 ? ` (${combinedAlerts.length})` : ''}`;
             return (
               <TouchableOpacity
                 key={seg}
-                style={[
-                  styles.segmentPill,
-                  isSelected && styles.segmentPillActive,
-                ]}
+                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
                 onPress={() => setActiveSegment(seg)}
                 activeOpacity={0.8}
               >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    isSelected ? styles.segmentTextActive : styles.segmentTextInactive,
-                    isDark && !isSelected && styles.textMuted,
-                  ]}
-                >
-                  {seg === 'TELEMETRY'
-                    ? 'Telemetry'
-                    : seg === 'PASSPORT'
-                    ? 'Passport'
-                    : seg === 'HISTORY'
-                    ? 'History'
-                    : `Alerts${combinedAlerts.length > 0 ? ` (${combinedAlerts.length})` : ''}`}
-                </Text>
+                <Text style={[styles.segmentBtnText, active && styles.segmentBtnTextActive]}>{label}</Text>
               </TouchableOpacity>
             );
           })}
         </View>
 
-        {/* ── 5. Segment Content Panes ─────────────────────────────────── */}
-
-        {/* ── TAB A: TELEMETRY SENSOR CHARTS & HISTORY ─────────────────── */}
+        {/* ── 5. Section Content ── */}
         {activeSegment === 'TELEMETRY' && (
-          <View style={styles.paneContainer}>
-            <View style={[styles.contentCard, isDark && styles.cardDark]}>
-              <View style={styles.paneHeader}>
-                <Text style={[styles.paneTitle, isDark && styles.textWhite]}>Real-Time Sensor Feed</Text>
-                <Text style={[styles.paneSubtitle, isDark && styles.textMuted]}>
-                  {restTelemetry.length} recent data packets recorded
-                </Text>
-              </View>
-
-              {restTelemetry.length > 0 ? (
-                <View style={styles.chartSampleRows}>
-                  {restTelemetry.slice(0, 6).map((t, idx) => (
-                    <View
-                      key={t.id || idx}
-                      style={[
-                        styles.telemetryRow,
-                        isDark && styles.rowDividerDark,
-                      ]}
-                    >
-                      <View style={styles.telemetryTimeCol}>
-                        <Ionicons name="time-outline" size={13} color="#64748B" style={{ marginRight: 4 }} />
-                        <Text style={[styles.telemetryTimeText, isDark && styles.textMuted]}>
-                          {t.recorded_at ? new Date(t.recorded_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : `Packet #${idx + 1}`}
-                        </Text>
-                      </View>
-
-                      <View style={styles.telemetryPillsGroup}>
-                        <View style={[styles.telemetryPill, isDark && styles.pillDark]}>
-                          <Text style={[styles.telemetryPillText, isDark && styles.textWhite]}>
-                            {t.voltage.toFixed(1)}V
-                          </Text>
-                        </View>
-                        <View style={[styles.telemetryPill, isDark && styles.pillDark]}>
-                          <Text style={[styles.telemetryPillText, isDark && styles.textWhite]}>
-                            {t.temperature.toFixed(1)}°C
-                          </Text>
-                        </View>
-                        <View style={styles.socPillGreen}>
-                          <Text style={styles.socPillTextGreen}>
-                            {t.soc.toFixed(0)}% SOC
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              ) : (
-                <EmptyState
-                  icon="analytics-outline"
-                  title="No Telemetry Packets"
-                  description="Telemetry records will stream here as the BMS reports packet updates."
-                />
-              )}
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>Recent BMS Packets</Text>
+              <Text style={styles.sectionMeta}>{restTelemetry.length} logged</Text>
             </View>
-          </View>
-        )}
-
-        {/* ── TAB B: DIGITAL PRODUCT PASSPORT (EU DPP SPEC) ───────────── */}
-        {activeSegment === 'PASSPORT' && (
-          <View style={styles.paneContainer}>
-            <View style={[styles.contentCard, isDark && styles.cardDark]}>
-              <View style={styles.passportHeader}>
-                <Ionicons name="document-text" size={18} color="#16A34A" />
-                <Text style={[styles.passportTitle, isDark && styles.textWhite]}>
-                  DIGITAL PRODUCT PASSPORT
-                </Text>
-              </View>
-              <Text style={[styles.passportSub, isDark && styles.textMuted]}>
-                EU Battery Regulation 2023/1542 Compliant Technical Specification
-              </Text>
-
-              <View style={[styles.divider, isDark && styles.rowDividerDark]} />
-
-              <View style={styles.specRowsList}>
-                <View style={styles.specRow}>
-                  <Text style={[styles.specLabel, isDark && styles.textMuted]}>Battery UID</Text>
-                  <Text style={[styles.specValue, isDark && styles.textWhite]}>
-                    {battery?.battery_uid || 'BAT-0001'}
+            {restTelemetry.length > 0 ? (
+              restTelemetry.slice(0, 8).map((t, idx) => (
+                <View key={t.id || idx} style={[styles.dataRow, idx > 0 && styles.dataRowBorder]}>
+                  <Text style={styles.rowTime}>
+                    {t.recorded_at
+                      ? new Date(t.recorded_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                      : `#${idx + 1}`}
                   </Text>
-                </View>
-
-                <View style={styles.specRow}>
-                  <Text style={[styles.specLabel, isDark && styles.textMuted]}>Model & Pack</Text>
-                  <Text style={[styles.specValue, isDark && styles.textWhite]}>
-                    {battery?.model_name || 'LithionPro 48V'}
-                  </Text>
-                </View>
-
-                <View style={styles.specRow}>
-                  <Text style={[styles.specLabel, isDark && styles.textMuted]}>Cell Chemistry</Text>
-                  <Text style={styles.specValueGreen}>
-                    {battery?.battery_type || 'Lithium Iron Phosphate (LFP)'}
-                  </Text>
-                </View>
-
-                <View style={styles.specRow}>
-                  <Text style={[styles.specLabel, isDark && styles.textMuted]}>Rated Capacity</Text>
-                  <Text style={[styles.specValue, isDark && styles.textWhite]}>
-                    {battery?.capacity_kwh ? `${battery.capacity_kwh} kWh` : '2.9 kWh'}
-                  </Text>
-                </View>
-
-                <View style={styles.specRow}>
-                  <Text style={[styles.specLabel, isDark && styles.textMuted]}>Nominal Voltage</Text>
-                  <Text style={[styles.specValue, isDark && styles.textWhite]}>
-                    {battery?.nominal_voltage ? `${battery.nominal_voltage} V` : '48.0 V'}
-                  </Text>
-                </View>
-
-                <View style={styles.specRow}>
-                  <Text style={[styles.specLabel, isDark && styles.textMuted]}>Cycle Life Count</Text>
-                  <Text style={[styles.specValue, isDark && styles.textWhite]}>
-                    {battery?.charge_cycles ?? 36} Cycles
-                  </Text>
-                </View>
-
-                <View style={styles.specRow}>
-                  <Text style={[styles.specLabel, isDark && styles.textMuted]}>Carbon Footprint</Text>
-                  <Text style={styles.specValueGreen}>Class A (Zero Direct)</Text>
-                </View>
-              </View>
-            </View>
-          </View>
-        )}
-
-        {/* ── TAB C: SWAP HISTORY ─────────────────────────────────────── */}
-        {activeSegment === 'HISTORY' && (
-          <View style={styles.paneContainer}>
-            {swapHistory.length > 0 ? (
-              swapHistory.map((swap) => (
-                <View
-                  key={swap.id}
-                  style={[styles.swapHistoryCard, isDark && styles.cardDark]}
-                >
-                  <View style={styles.swapHistoryTop}>
-                    <View style={styles.swapTitleRow}>
-                      <View style={styles.swapIconCircle}>
-                        <Ionicons name="repeat" size={16} color="#16A34A" />
-                      </View>
-                      <View>
-                        <Text style={[styles.swapStationTitle, isDark && styles.textWhite]}>
-                          {swap.station_name || `Station #${swap.station_id} Swap`}
-                        </Text>
-                        <Text style={[styles.swapTimeText, isDark && styles.textMuted]}>
-                          {new Date(swap.created_at).toLocaleDateString('en-IN', {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.swapPriceTag}>
-                      <Text style={styles.swapPriceTagText}>
-                        {swap.amount_charged ? `₹${swap.amount_charged.toFixed(0)}` : 'Plan Swap'}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={[styles.divider, isDark && styles.rowDividerDark]} />
-
-                  <View style={styles.swapMetricsRow}>
-                    <View>
-                      <Text style={[styles.swapMetricLabel, isDark && styles.textMuted]}>SOC RECEIVED</Text>
-                      <Text style={[styles.swapMetricVal, isDark && styles.textWhite]}>
-                        {(swap.battery_given_soc ?? 95).toFixed(0)}%
-                      </Text>
-                    </View>
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={[styles.swapMetricLabel, isDark && styles.textMuted]}>SOH RETENTION</Text>
-                      <Text style={styles.swapMetricValGreen}>
-                        {(swap.battery_given_soh ?? 94).toFixed(0)}%
-                      </Text>
-                    </View>
+                  <Text style={styles.rowReading}>{t.voltage.toFixed(1)}V</Text>
+                  <Text style={styles.rowReading}>{t.temperature.toFixed(1)}°C</Text>
+                  <View style={styles.socBadge}>
+                    <Text style={styles.socBadgeText}>{t.soc.toFixed(0)}%</Text>
                   </View>
                 </View>
               ))
             ) : (
               <EmptyState
-                icon="repeat-outline"
-                title="No Swap History"
-                description="Your past battery swap events will appear here."
+                icon="analytics-outline"
+                title="No Telemetry Yet"
+                description="Sensor readings stream automatically once the BMS simulator runs."
               />
             )}
           </View>
         )}
 
-        {/* ── TAB D: HARDWARE SAFETY ALERTS ───────────────────────────── */}
-        {activeSegment === 'ALERTS' && (
-          <View style={styles.paneContainer}>
-            <View style={[styles.contentCard, isDark && styles.cardDark]}>
-              <View style={styles.safetyHeader}>
-                <Ionicons name="shield-checkmark" size={18} color="#16A34A" />
-                <Text style={[styles.safetyTitle, isDark && styles.textWhite]}>HARDWARE SAFETY</Text>
+        {activeSegment === 'PASSPORT' && (
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>DIGITAL PRODUCT PASSPORT</Text>
+              <Ionicons name="shield-checkmark" size={17} color="#16A34A" />
+            </View>
+            {[
+              ['Battery UID', battery?.battery_uid || 'BAT-0001'],
+              ['Manufacturer', battery?.manufacturer || 'LithionPower'],
+              ['Model', battery?.model_name || 'LithionPro 48V'],
+              ['Chemistry', battery?.battery_type || 'LFP_48V_30AH'],
+              ['Capacity', `${(battery?.capacity_kwh ?? 2.9).toFixed(2)} kWh`],
+              ['Nominal Voltage', `${(battery?.nominal_voltage ?? 48).toFixed(1)} V`],
+              ['Charge Cycles', `${battery?.charge_cycles ?? 36} cycles`],
+            ].map(([label, val], idx) => (
+              <View key={label} style={[styles.specRow, idx > 0 && styles.dataRowBorder]}>
+                <Text style={styles.specLabel}>{label}</Text>
+                <Text style={styles.specVal}>{val}</Text>
               </View>
-              <Text style={[styles.safetySub, isDark && styles.textMuted]}>
-                Real-Time BMS Safety Guardrails & Thermal runaway protections
-              </Text>
+            ))}
+          </View>
+        )}
 
-              <View style={[styles.divider, isDark && styles.rowDividerDark]} />
-
-              {combinedAlerts.length > 0 ? (
-                combinedAlerts.map((alert) => (
-                  <View
-                    key={alert.id}
-                    style={[
-                      styles.alertItemRow,
-                      isDark && styles.rowDividerDark,
-                    ]}
-                  >
-                    <Ionicons
-                      name={alert.severity === 'CRITICAL' ? 'alert-circle' : 'warning'}
-                      size={18}
-                      color={alert.severity === 'CRITICAL' ? '#EF4444' : '#F59E0B'}
-                    />
-                    <View style={styles.alertItemInfo}>
-                      <Text style={[styles.alertItemType, isDark && styles.textWhite]}>
-                        {alert.alert_type}
-                      </Text>
-                      <Text style={[styles.alertItemDesc, isDark && styles.textMuted]}>
-                        {alert.message || 'Safety parameter threshold notice'}
-                      </Text>
-                    </View>
-                    <StatusBadge status={alert.severity} size="sm" />
+        {activeSegment === 'HISTORY' && (
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>Swap History</Text>
+              <Text style={styles.sectionMeta}>{swapHistory.length} swaps</Text>
+            </View>
+            {swapHistory.length > 0 ? (
+              swapHistory.map((swap, idx) => (
+                <View key={swap.id} style={[styles.dataRow, idx > 0 && styles.dataRowBorder]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.swapTitle}>{swap.station_name || `Station #${swap.station_id}`}</Text>
+                    <Text style={styles.swapDate}>
+                      {new Date(swap.created_at).toLocaleDateString('en-IN', {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </Text>
                   </View>
-                ))
-              ) : (
-                <View style={styles.allSystemsNominal}>
-                  <View style={styles.nominalIconCircle}>
-                    <Ionicons name="checkmark-circle" size={32} color="#16A34A" />
-                  </View>
-                  <Text style={[styles.nominalTitle, isDark && styles.textWhite]}>
-                    All Safety Parameters Normal
-                  </Text>
-                  <Text style={[styles.nominalSub, isDark && styles.textMuted]}>
-                    Zero active hardware faults or thermal warnings detected.
+                  <Text style={styles.rowReading}>{(swap.battery_given_soc ?? 95).toFixed(0)}% SOC</Text>
+                  <Text style={styles.swapPrice}>
+                    {swap.amount_charged ? `₹${swap.amount_charged.toFixed(0)}` : 'Plan'}
                   </Text>
                 </View>
-              )}
+              ))
+            ) : (
+              <EmptyState
+                icon="repeat-outline"
+                title="No Swaps Yet"
+                description="Completed battery swaps appear here."
+              />
+            )}
+          </View>
+        )}
+
+        {activeSegment === 'ALERTS' && (
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>HARDWARE SAFETY</Text>
+              <Ionicons name="shield-outline" size={17} color="#16A34A" />
             </View>
+            {combinedAlerts.length > 0 ? (
+              combinedAlerts.map((alert, idx) => (
+                <View key={alert.id} style={[styles.dataRow, idx > 0 && styles.dataRowBorder]}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <Text style={styles.swapTitle}>{alert.alert_type}</Text>
+                    <Text style={styles.swapDate}>{alert.message}</Text>
+                  </View>
+                  <StatusBadge status={alert.severity} size="sm" />
+                </View>
+              ))
+            ) : (
+              <View style={styles.nominalBox}>
+                <Ionicons name="checkmark-circle" size={28} color="#16A34A" />
+                <Text style={styles.nominalTitle}>All Safety Parameters Normal</Text>
+                <Text style={styles.nominalSub}>No thermal or voltage faults detected.</Text>
+              </View>
+            )}
           </View>
         )}
       </ScrollView>
@@ -570,547 +339,89 @@ export default function BatteryScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  safeArea: { flex: 1, backgroundColor: '#F6F8F7' },
+  scrollContent: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 30 },
+
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  pageTitle: { fontSize: 26, fontWeight: '900', color: '#0F172A', letterSpacing: -0.5 },
+  pageSub: { fontSize: 12.5, fontWeight: '600', color: '#64748B', marginTop: 2 },
+  streamPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1 },
+  streamLive: { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' },
+  streamPoll: { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
+  streamDot: { width: 7, height: 7, borderRadius: 4 },
+  streamText: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.4 },
+
+  heroCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 12,
+  },
+  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 },
+  heroLabel: { fontSize: 11, fontWeight: '800', color: '#64748B', letterSpacing: 0.6 },
+  socLine: { flexDirection: 'row', alignItems: 'baseline', marginTop: 2 },
+  socNumber: { fontSize: 42, fontWeight: '900', color: '#0F172A', letterSpacing: -1.5 },
+  socPercent: { fontSize: 20, fontWeight: '700', color: '#16A34A', marginLeft: 2 },
+  progressTrack: { height: 7, borderRadius: 999, backgroundColor: '#E2E8F0', overflow: 'hidden', marginBottom: 12 },
+  progressFill: { height: '100%', backgroundColor: '#16A34A', borderRadius: 999 },
+  heroFooter: { flexDirection: 'row', justifyContent: 'space-between' },
+  heroFooterText: { fontSize: 12.5, color: '#64748B', fontWeight: '500' },
+  heroFooterBold: { fontWeight: '800', color: '#0F172A' },
+
+  gridRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
+  metricCard: {
     flex: 1,
-    backgroundColor: '#F5FAF6',
-  },
-  safeAreaDark: {
-    backgroundColor: '#000000',
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 40,
-    paddingTop: 8,
-  },
-
-  /* ── 1. Top Header Bar ──────────────────────── */
-  topHeaderBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-    paddingTop: 4,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.3,
-  },
-  headerSubtitle: {
-    fontSize: 12.5,
-    color: '#64748B',
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  liveStatusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 20,
-    borderWidth: 1,
-    gap: 6,
-  },
-  liveStatusPillActive: {
-    backgroundColor: '#EBF8EE',
-    borderColor: '#DCFCE7',
-  },
-  liveStatusPillPolling: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#FDE68A',
-  },
-  liveStatusPillDark: {
-    backgroundColor: '#1E293B',
-    borderColor: '#334155',
-  },
-  radarPulsingDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  liveStatusText: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.4,
-  },
-
-  /* ── 2. Top-Down Vehicle Charging Stage Card ── */
-  stageCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#EDF5EF',
-    marginBottom: 14,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  cardDark: {
-    backgroundColor: '#121212',
-    borderColor: '#1E293B',
-    shadowOpacity: 0.2,
-  },
-  stageTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  stageTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EBF8EE',
-    paddingHorizontal: 10,
-    paddingVertical: 4.5,
-    borderRadius: 14,
-    gap: 4,
-  },
-  stageTagText: {
-    color: '#16A34A',
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  stagePackText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  vehicleStageWrapper: {
-    alignItems: 'center',
-    marginVertical: 8,
-  },
-  heroMetricCenter: {
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  socRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  heroSocNumber: {
-    fontSize: 42,
-    fontWeight: '900',
-    color: '#0F172A',
-    letterSpacing: -1,
-  },
-  heroSocLabel: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: '#64748B',
-    marginTop: 1,
-    marginBottom: 10,
-  },
-  socProgressTrack: {
-    width: '100%',
-    height: 9,
-    borderRadius: 5,
-    backgroundColor: '#F1F5F9',
-    overflow: 'hidden',
-  },
-  trackDark: {
-    backgroundColor: '#262626',
-  },
-  socProgressFill: {
-    height: '100%',
-    borderRadius: 5,
-    backgroundColor: '#22C55E',
-  },
-
-  /* ── 3. Four Core Metrics Grid ──────────────── */
-  metricsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 14,
-  },
-  metricTile: {
-    width: (SCREEN_WIDTH - 42) / 2,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#EDF5EF',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 1,
+    borderColor: '#E2E8F0',
   },
-  metricTileHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  metricTileLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#64748B',
-    letterSpacing: 0.4,
-  },
-  tileIconCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#EBF8EE',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  metricTileVal: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.4,
-  },
-  tileBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#EBF8EE',
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
-    borderRadius: 6,
-    marginTop: 4,
-  },
-  tileBadgeText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: '#16A34A',
-  },
-  metricTileSub: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#64748B',
-    marginTop: 4,
-  },
+  metricLabel: { fontSize: 10.5, fontWeight: '800', color: '#64748B', letterSpacing: 0.5 },
+  metricVal: { fontSize: 22, fontWeight: '900', color: '#0F172A', marginTop: 4, marginBottom: 2 },
+  metricNote: { fontSize: 11.5, color: '#64748B', fontWeight: '500' },
 
-  /* ── 4. Segment Switcher ────────────────────── */
-  segmentSwitcher: {
+  segmentBar: {
     flexDirection: 'row',
-    backgroundColor: '#EBF3ED',
-    padding: 4,
-    borderRadius: 24,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 14,
+    padding: 3,
     marginBottom: 14,
   },
-  segmentSwitcherDark: {
-    backgroundColor: '#1E293B',
-  },
-  segmentPill: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 8,
-    borderRadius: 20,
-  },
-  segmentPillActive: {
-    backgroundColor: '#162E21',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  segmentText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  segmentTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '800',
-  },
-  segmentTextInactive: {
-    color: '#64748B',
-  },
+  segmentBtn: { flex: 1, paddingVertical: 8, borderRadius: 11, alignItems: 'center' },
+  segmentBtnActive: { backgroundColor: '#FFFFFF' },
+  segmentBtnText: { fontSize: 12, fontWeight: '700', color: '#64748B' },
+  segmentBtnTextActive: { color: '#0F172A', fontWeight: '800' },
 
-  /* ── 5. Content Cards & Panes ───────────────── */
-  paneContainer: {
-    marginBottom: 20,
-  },
-  contentCard: {
+  sectionCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#EDF5EF',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  paneHeader: {
-    marginBottom: 14,
-  },
-  paneTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.2,
-  },
-  paneSubtitle: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  chartSampleRows: {
-    gap: 6,
-  },
-  telemetryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  rowDividerDark: {
-    borderBottomColor: '#1E293B',
-  },
-  telemetryTimeCol: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  telemetryTimeText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  telemetryPillsGroup: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  telemetryPill: {
-    backgroundColor: '#F8FAF8',
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#EDF5EF',
-  },
-  pillDark: {
-    backgroundColor: '#1E293B',
-    borderColor: '#334155',
-  },
-  telemetryPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  socPillGreen: {
-    backgroundColor: '#EBF8EE',
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#DCFCE7',
-  },
-  socPillTextGreen: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#16A34A',
-  },
-
-  /* ── Passport ───────────────────────────────── */
-  passportHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  passportTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: 0.5,
-  },
-  passportSub: {
-    fontSize: 11.5,
-    color: '#64748B',
-    marginBottom: 10,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: '#F1F5F9',
-    marginVertical: 10,
-  },
-  specRowsList: {
-    gap: 11,
-  },
-  specRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  specLabel: {
-    fontSize: 13,
-    color: '#64748B',
-    fontWeight: '500',
-  },
-  specValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  specValueGreen: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#16A34A',
-  },
-
-  /* ── Swap History ───────────────────────────── */
-  swapHistoryCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#EDF5EF',
-    marginBottom: 12,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  swapHistoryTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  swapTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  swapIconCircle: {
-    width: 36,
-    height: 36,
     borderRadius: 18,
-    backgroundColor: '#EBF8EE',
-    justifyContent: 'center',
-    alignItems: 'center',
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
-  swapStationTitle: {
-    fontSize: 14.5,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  swapTimeText: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  swapPriceTag: {
-    backgroundColor: '#EBF8EE',
-    paddingHorizontal: 10,
-    paddingVertical: 4.5,
-    borderRadius: 12,
-  },
-  swapPriceTagText: {
-    color: '#16A34A',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  swapMetricsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingTop: 4,
-  },
-  swapMetricLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 0.4,
-    marginBottom: 2,
-  },
-  swapMetricVal: {
-    fontSize: 14.5,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  swapMetricValGreen: {
-    fontSize: 14.5,
-    fontWeight: '800',
-    color: '#16A34A',
-  },
+  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  sectionTitle: { fontSize: 13.5, fontWeight: '800', color: '#0F172A', letterSpacing: 0.3 },
+  sectionMeta: { fontSize: 12, fontWeight: '600', color: '#64748B' },
 
-  /* ── Safety ─────────────────────────────────── */
-  safetyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  safetyTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: 0.5,
-  },
-  safetySub: {
-    fontSize: 11.5,
-    color: '#64748B',
-    marginBottom: 10,
-  },
-  alertItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  alertItemInfo: {
-    flex: 1,
-  },
-  alertItemType: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 2,
-  },
-  alertItemDesc: {
-    fontSize: 11,
-    color: '#64748B',
-  },
-  allSystemsNominal: {
-    alignItems: 'center',
-    paddingVertical: 20,
-    gap: 6,
-  },
-  nominalIconCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#EBF8EE',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  nominalTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  nominalSub: {
-    fontSize: 12,
-    color: '#64748B',
-    textAlign: 'center',
-  },
+  dataRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 11 },
+  dataRowBorder: { borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+  rowTime: { fontSize: 12.5, fontWeight: '600', color: '#64748B', width: 70 },
+  rowReading: { fontSize: 13, fontWeight: '700', color: '#0F172A' },
+  socBadge: { backgroundColor: '#DCFCE7', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
+  socBadgeText: { fontSize: 11.5, fontWeight: '800', color: '#15803D' },
 
-  /* ── Universal Dark Helpers ─────────────────── */
-  textWhite: {
-    color: '#FFFFFF',
-  },
-  textMuted: {
-    color: '#94A3B8',
-  },
+  specRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 11 },
+  specLabel: { fontSize: 13, color: '#64748B', fontWeight: '500' },
+  specVal: { fontSize: 13, color: '#0F172A', fontWeight: '700' },
+
+  swapTitle: { fontSize: 13.5, fontWeight: '700', color: '#0F172A' },
+  swapDate: { fontSize: 11.5, color: '#64748B', marginTop: 2 },
+  swapPrice: { fontSize: 13, fontWeight: '800', color: '#16A34A', marginLeft: 10 },
+
+  nominalBox: { alignItems: 'center', paddingVertical: 20 },
+  nominalTitle: { fontSize: 15, fontWeight: '800', color: '#0F172A', marginTop: 8 },
+  nominalSub: { fontSize: 12.5, color: '#64748B', marginTop: 3 },
 });

@@ -4,7 +4,7 @@ BaaS Backend — FastAPI Application Entry Point
 import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, WebSocket, Query
+from fastapi import FastAPI, Request, WebSocket, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -78,6 +78,14 @@ def create_app() -> FastAPI:
         @app.get("/", include_in_schema=False)
         def root_redirect():
             return RedirectResponse(url="/operator/")
+
+        @app.middleware("http")
+        async def disable_operator_cache(request: Request, call_next):
+            response = await call_next(request)
+            if request.url.path.startswith("/operator"):
+                response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+                response.headers["Pragma"] = "no-cache"
+            return response
 
         app.mount("/operator", StaticFiles(directory=str(operator_dir), html=True), name="operator-dashboard")
 
