@@ -143,7 +143,7 @@ def seed():
                             manufacturer="LithionPower",
                             model_name="LithionPro 48V",
                             battery_type="LFP_48V_30AH",
-                            capacity_kwh=1.44,
+                            capacity_kwh=2.9,
                             nominal_voltage=48.0,
                             manufacture_date=datetime(2024, 1, 15, tzinfo=timezone.utc),
                             warranty_expiry=datetime(2027, 1, 15, tzinfo=timezone.utc),
@@ -165,7 +165,7 @@ def seed():
                             manufacturer="LithionPower",
                             model_name="LithionPro 48V",
                             battery_type="LFP_48V_30AH",
-                            capacity_kwh=1.44,
+                            capacity_kwh=2.9,
                             nominal_voltage=48.0,
                             manufacture_date=datetime(2024, 3, 10, tzinfo=timezone.utc),
                             warranty_expiry=datetime(2027, 3, 10, tzinfo=timezone.utc),
@@ -252,7 +252,7 @@ def seed():
                 year=2024,
                 license_plate="MH02EV2024",
                 battery_type="LFP_48V_30AH",
-                battery_capacity_kwh=3.7,
+                battery_capacity_kwh=45.0,
                 is_primary=False,
             )
             db.add_all([v1, v2])
@@ -268,7 +268,7 @@ def seed():
                     year=2024,
                     license_plate="MH02EV2024",
                     battery_type="LFP_48V_30AH",
-                    battery_capacity_kwh=3.7,
+                    battery_capacity_kwh=45.0,
                     is_primary=False,
                 )
                 db.add(v2)

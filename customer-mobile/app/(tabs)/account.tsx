@@ -37,6 +37,7 @@ import {
   setApiBaseUrl,
 } from '../../src/constants/config';
 import { Plan } from '../../src/types/api';
+import { EV_QUICK_PRESETS, resolveEvSpecBand } from '../../src/utils/evSpecs';
 
 const PREF_ALERTS_KEY = 'baas_pref_alerts_enabled';
 
@@ -558,7 +559,7 @@ export default function AccountScreen() {
                           )}
                         </View>
                         <Text style={styles.menuSub} numberOfLines={1}>
-                          {v.license_plate} • {v.battery_capacity_kwh} kWh •{' '}
+                          {v.license_plate} • {v.battery_capacity_kwh} kWh ({resolveEvSpecBand(v.battery_capacity_kwh).voltageRange}) •{' '}
                           {v.year}
                         </Text>
                       </View>
@@ -777,14 +778,9 @@ export default function AccountScreen() {
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={{ paddingBottom: 16 }}
               >
-                <Text style={styles.presetLabel}>QUICK PRESETS</Text>
+                <Text style={styles.presetLabel}>QUICK PRESETS (REAL EV SPECS)</Text>
                 <View style={styles.presetRow}>
-                  {[
-                    { make: 'Ather', model: '450X', pack: 'LFP_48V_30AH', kwh: '2.9' },
-                    { make: 'Ola', model: 'S1 Pro', pack: 'LFP_48V_30AH', kwh: '4.0' },
-                    { make: 'Hyundai', model: 'Creta EV', pack: 'LFP_48V_30AH', kwh: '3.7' },
-                    { make: 'Tata', model: 'Nexon EV', pack: 'LFP_48V_30AH', kwh: '3.2' },
-                  ].map((item) => (
+                  {EV_QUICK_PRESETS.map((item) => (
                     <TouchableOpacity
                       key={`${item.make}-${item.model}`}
                       style={[

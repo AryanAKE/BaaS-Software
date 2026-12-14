@@ -34,17 +34,18 @@ def simulate_telemetry(battery: Battery, iteration: int = 1) -> dict:
     """
     status = battery.status
     soc = battery.soc
+    v_scale = (battery.nominal_voltage or 48.0) / 48.0
 
     if status == BatteryStatus.CHARGING:
         # Constant Current (CC) up to ~85% SOC; Constant Voltage (CV) from 85% to 100%
         if soc < 85.0:
             charge_rate = random.uniform(0.8, 1.8)     # % per tick
             current = random.uniform(18.0, 26.0)       # High charging current
-            voltage = 48.0 + (soc / 100.0) * 5.5
+            voltage = (48.0 + (soc / 100.0) * 5.5) * v_scale
         else:
             charge_rate = random.uniform(0.3, 0.8)     # Tapered charge rate in CV phase
             current = random.uniform(4.0, 10.0)        # Tapered current
-            voltage = 53.5 + random.uniform(0.1, 0.9)  # Near 54.6V
+            voltage = (53.5 + random.uniform(0.1, 0.9)) * v_scale
 
         new_soc = min(100.0, soc + charge_rate)
         power_kw = round((voltage * current) / 1000.0, 3)
@@ -58,7 +59,7 @@ def simulate_telemetry(battery: Battery, iteration: int = 1) -> dict:
         discharge_rate = random.uniform(0.2, 0.6)
         new_soc = max(5.0, soc - discharge_rate)
         current = -random.uniform(8.0, 22.0)           # Negative = discharging
-        voltage = 42.0 + (new_soc / 100.0) * 10.0
+        voltage = (42.0 + (new_soc / 100.0) * 10.0) * v_scale
         power_kw = round(abs(voltage * current) / 1000.0, 3)
         temp = round(32.0 + random.uniform(0.0, 4.0), 1)
         is_charging = False
@@ -67,7 +68,7 @@ def simulate_telemetry(battery: Battery, iteration: int = 1) -> dict:
         # AVAILABLE or idle in rack slot: maintain charge with small ambient float
         new_soc = min(100.0, max(95.0, soc + random.uniform(-0.02, 0.05)))
         current = random.uniform(0.1, 0.5) if new_soc < 99.0 else 0.0
-        voltage = 52.5 + (new_soc / 100.0) * 1.8
+        voltage = (52.5 + (new_soc / 100.0) * 1.8) * v_scale
         power_kw = round((voltage * current) / 1000.0, 3)
         temp = round(28.0 + random.uniform(-1.0, 1.0), 1)
         is_charging = False
@@ -143,19 +144,22 @@ def check_safety(battery: Battery, telemetry: dict, db: Session) -> bool:
             temp, TEMP_WARNING,
         )
 
-    # Voltage checks
-    if voltage > VOLTAGE_MAX:
+    # Voltage checks scaled to pack nominal voltage (40V-54.8V for 48V packs)
+    v_scale = (battery.nominal_voltage or 48.0) / 48.0
+    v_max = round(VOLTAGE_MAX * v_scale, 1)
+    v_min = round(VOLTAGE_MIN * v_scale, 1)
+    if voltage > v_max:
         _create_alert(
             AlertType.OVER_VOLTAGE, AlertSeverity.CRITICAL,
-            f"CRITICAL: Voltage {voltage}V exceeded safe maximum {VOLTAGE_MAX}V",
-            voltage, VOLTAGE_MAX,
+            f"CRITICAL: Voltage {voltage}V exceeded safe maximum {v_max}V",
+            voltage, v_max,
         )
         faulty = True
-    elif voltage < VOLTAGE_MIN and battery.status != BatteryStatus.CHARGING:
+    elif voltage < v_min and battery.status != BatteryStatus.CHARGING:
         _create_alert(
             AlertType.UNDER_VOLTAGE, AlertSeverity.CRITICAL,
-            f"CRITICAL: Voltage {voltage}V dropped below cutoff {VOLTAGE_MIN}V",
-            voltage, VOLTAGE_MIN,
+            f"CRITICAL: Voltage {voltage}V dropped below cutoff {v_min}V",
+            voltage, v_min,
         )
         faulty = True
 

@@ -274,6 +274,7 @@ def _perform_physical_swap(
     return_slot_id: int | None,
     reservation: Reservation | None,
     price_amount: float,
+    allow_fallback_type: bool = False,
 ) -> dict:
     """Shared atomic swap execution used by both reservation swaps and walk-in swaps."""
     now = _utc_now()
@@ -307,6 +308,18 @@ def _perform_physical_swap(
             .order_by(Battery.soc.desc(), StationSlot.slot_number.asc())
             .all()
         )
+        if not candidate_slots and allow_fallback_type:
+            candidate_slots = (
+                db.query(StationSlot)
+                .join(Battery, StationSlot.battery_id == Battery.id)
+                .filter(
+                    StationSlot.station_id == station.id,
+                    StationSlot.status == SlotStatus.AVAILABLE,
+                    Battery.is_active == True,
+                )
+                .order_by(Battery.soc.desc(), StationSlot.slot_number.asc())
+                .all()
+            )
         if not candidate_slots:
             raise HTTPException(
                 status_code=409,
@@ -1861,12 +1874,64 @@ def update_operator_service_request_status(
     request_id: int,
     body: DeliveryStatusUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
-    """Dispatch mobile charging/battery van or mark emergency delivery completed."""
+    """Dispatch mobile charging/battery van or mark emergency delivery completed (with atomic battery swap)."""
     req = db.get(ServiceRequest, request_id)
     if not req:
         raise HTTPException(status_code=404, detail="Service request not found")
+
+    _scoped_station_id(current_user, req.station_id)
+
+    if body.status == DeliveryStatus.DELIVERED:
+        if req.status == DeliveryStatus.DELIVERED:
+            return {"id": req.id, "status": req.status.value}
+
+        station = db.get(Station, req.station_id) if req.station_id else (
+            db.query(Station).filter(Station.status == StationStatus.ACTIVE).first()
+        )
+        customer = db.get(User, req.customer_id)
+        vehicle = (
+            db.get(Vehicle, req.vehicle_id)
+            if req.vehicle_id
+            else db.query(Vehicle).filter(Vehicle.owner_id == req.customer_id).first()
+        )
+
+        swap_res = None
+        if station and customer and vehicle:
+            swap_res = _perform_physical_swap(
+                db,
+                station=station,
+                customer=customer,
+                vehicle=vehicle,
+                outgoing_slot_id=None,
+                returned_battery_uid=None,
+                returned_battery_soc=15.0,
+                return_slot_id=None,
+                reservation=None,
+                price_amount=0.0,
+                allow_fallback_type=True,
+            )
+
+        req.status = DeliveryStatus.DELIVERED
+        db.commit()
+        db.refresh(req)
+
+        emit_event(
+            event_type="delivery.status.changed",
+            data={
+                "request_id": req.id,
+                "status": req.status.value,
+                "swap_id": swap_res["swap_id"] if swap_res else None,
+            },
+            channel=f"user:{req.customer_id}",
+        )
+        return {
+            "id": req.id,
+            "status": req.status.value,
+            "swap_id": swap_res["swap_id"] if swap_res else None,
+        }
+
     req.status = body.status
     db.commit()
     db.refresh(req)

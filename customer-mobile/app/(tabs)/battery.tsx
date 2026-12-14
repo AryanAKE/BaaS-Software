@@ -23,6 +23,7 @@ import { useBatteryWebSocket } from '../../src/services/websocket';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { EmptyState } from '../../src/components/EmptyState';
 import { AnimatedGaugeBar, useSmoothNumber } from '../../src/components/AnimatedTelemetry';
+import { estimateRangeKm, resolveEvSpecBand } from '../../src/utils/evSpecs';
 
 export default function BatteryScreen() {
   const [activeSegment, setActiveSegment] = useState<'TELEMETRY' | 'PASSPORT' | 'HISTORY' | 'ALERTS'>('TELEMETRY');
@@ -100,7 +101,9 @@ export default function BatteryScreen() {
   const smoothCycles = useSmoothNumber(rawCycles);
 
   const isCharging = liveTelemetry?.is_charging ?? battery?.status === 'CHARGING';
-  const estRangeKm = smoothSoc !== null ? Math.round((smoothSoc / 100) * 90) : null;
+  const packCapacityKwh = battery?.capacity_kwh ?? 2.9;
+  const evSpecBand = resolveEvSpecBand(packCapacityKwh);
+  const estRangeKm = smoothSoc !== null ? estimateRangeKm(smoothSoc, packCapacityKwh) : null;
 
   const onRefreshAll = async () => {
     setIsManualRefreshing(true);
@@ -188,7 +191,9 @@ export default function BatteryScreen() {
               {smoothVoltage !== null ? `${smoothVoltage.toFixed(1)} V` : '--'}
             </Text>
             <Text style={styles.metricNote}>
-              {battery?.nominal_voltage !== undefined ? `${battery.nominal_voltage.toFixed(0)}V nominal` : 'Nominal --'}
+              {battery?.nominal_voltage !== undefined
+                ? `${battery.nominal_voltage.toFixed(0)}V nominal (${evSpecBand.voltageRange})`
+                : `Band ${evSpecBand.voltageRange}`}
             </Text>
           </View>
           <View style={styles.metricCard}>

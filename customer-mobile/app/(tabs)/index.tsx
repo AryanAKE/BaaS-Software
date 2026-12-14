@@ -44,6 +44,7 @@ import {
   sortStationsByDistance,
   useUserLocation,
 } from '../../src/utils/location';
+import { estimateRangeKm } from '../../src/utils/evSpecs';
 import { AnimatedGaugeBar, useSmoothNumber } from '../../src/components/AnimatedTelemetry';
 
 const PALETTE = {
@@ -156,10 +157,11 @@ export default function HomeScreen() {
   const rawSohVal = Math.round(Number(battery?.soh ?? 95));
   const socVal = Math.round(useSmoothNumber(rawSocVal) ?? rawSocVal);
   const sohVal = Math.round(useSmoothNumber(rawSohVal) ?? rawSohVal);
-  const energyKwh = Number(
-    battery?.capacity_kwh ?? currentVehicle?.battery_capacity_kwh ?? 2.9
-  ).toFixed(1);
-  const estRangeKm = Math.max(8, Math.round(socVal * 1.15));
+  const energyKwhNum = Number(
+    currentVehicle?.battery_capacity_kwh ?? battery?.capacity_kwh ?? 2.9
+  );
+  const energyKwh = energyKwhNum.toFixed(1);
+  const estRangeKm = Math.max(4, estimateRangeKm(socVal, energyKwhNum));
 
   const matchingStations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
